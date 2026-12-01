@@ -1,8 +1,8 @@
 # Design: recovering the specs of a legacy project
 
-- Status: draft, revision 2 (2026-12-01).
+- Status: draft, revision 3 (2026-12-01).
 - Target: pack versions 0.12.0 to 0.14.0; Mikado in a later design.
-- Review: first EGM review on revision 1; this revision answers its findings.
+- Review: first EGM review on revision 1, answered in revision 2; second review before 0.13.0.
 
 ## Context
 
@@ -36,7 +36,6 @@ The track maps discovery onto OpenSpec:
   a constructor argument or an overridable method.
 - **Strangler fig**: new code grows around the old one, behind a routing point, until the old code has no caller.
 - **Anti-corruption layer**: a translation layer that keeps the model of one context out of another.
-- **Event Storming**: a workshop that maps a domain as domain events, commands, actors and policies on a timeline.
 
 ## Goals
 
@@ -51,6 +50,7 @@ The track maps discovery onto OpenSpec:
 - Writing `openspec/specs/` directly. Recovered specs go through the change cycle.
 - Reading production logs. The track has no access to them.
 - Mikado refactoring, left to a later design.
+- An Event Storming board written from the findings, left until a board tool can import it.
 
 ## Decisions
 
@@ -79,7 +79,6 @@ Stage 1, `discover`:
 | Contexts | `recover.sh coupling` (files changed together), tables shared according to the write map, the dependency graph (deptrac, dependency-cruiser, `callgraph` for Go) | Vocabulary and the final grouping, which depend on the meaning of names. A grouping the tooled clues do not support becomes an open point |
 | Composition | Dump of the service container, compiled metadata, merged configuration, the Composer class map, `recover.sh resolve` | The naming convention of an unknown framework, when the exact join fails |
 | Dead code | Detector of the language (shipmonk/dead-code-detector, knip, `deadcode`, rustc warnings), `recover.sh dead-code` | An opinion on candidates classified as possible dynamic calls |
-| Event Storming (optional) | `recover.sh board-check` | Naming events and commands from the findings |
 
 Stage 3, `specs`: the agent of `flow-propose` writes requirements and scenarios from the findings; no tool writes this
 prose. `openspec validate --strict` and the existing gates check the result.
@@ -189,15 +188,13 @@ subcommands move with them. Every subcommand writes under `.awf/status/recover/`
 | `dead-code` | Detector output, golden master coverage, `resolve.jsonl` | `dead-code.jsonl`, three classes | Never |
 | `data` | `data` of `.awf/recover.yaml` | `data.jsonl`: column names and configuration keys of whitelisted tables | The source is inside the repository tree |
 | `stable` | Two outputs of a golden master | The fields that differ | A field differs |
-| `board-check` | An Event Storming YAML | The broken rules | A rule is broken |
 
 `resolve` takes string literals from `rg`, a text search: a literal built at run time escapes it. A link found by
 `rg` alone stays at `medium` confidence at most; the trace confirms or rules it out.
 
 Tests, in `scripts/recover.test.mts`: a stack of three levels; a version outside every group; two stacks in two
 directories; an `extends` override; `resolve` with and without a trace; `dead-code` with each class; `data` on a dump
-holding a table outside the whitelist, whose rows never reach the output; `stable` with and without a difference;
-`board-check` at each limit.
+holding a table outside the whitelist, whose rows never reach the output; `stable` with and without a difference.
 
 ### D6. Project settings and data stored in the database
 
@@ -250,14 +247,7 @@ Each step writes `.awf/status/recover/<step>.jsonl`, one finding per line, and `
 A `low` finding never becomes a requirement: it becomes an open question in the `design.md` of the change. A
 requirement whose scenarios come from code reading, without a golden master, is listed there too.
 
-### D8. Optional Event Storming board
-
-`flow-recover step=discover` can write an Event Storming board in a YAML format, version 1: `version`, `project`,
-`revision`, `lanes[id, name]`, `cards[id, kind, text, column, lane]`, kinds `domain-event`, `command`, `actor`,
-`policy`, `read-model`, `external-system`, `aggregate`, `hot-spot`. `recover.sh board-check` checks the limits and the
-order that the skill lists. No board tool imports this file yet; it serves as context for the agents.
-
-### D9. Skills
+### D8. Skills
 
 - `legacy-discovery`: the method of D1 to D7, how to read each tool output, the confidence rules, the sheets.
 - `legacy-refactoring`: golden master and characterization before any extraction, rename or move; seams; the
@@ -270,11 +260,15 @@ use them in an interactive session, such as `/flow:explore`.
 
 ## Releases
 
+The table of the steps of each workflow (allowed tools, routing of exit codes, timeouts) is written at the start of
+its release: `characterize` in 0.13.0, `flow-recover` in 0.14.0. A second EGM review of this design runs before
+0.13.0, the first release with code.
+
 | Pack version | Content | New files |
 |---|---|---|
-| 0.12.0 | Skills (D9); sheets: `common.md`, plain PHP, generic path, Magento 1, Magento 2, Symfony 5+, the Oro family; `frameworks.yaml` (D3, D4) | `skills/legacy-discovery/`, `skills/legacy-refactoring/` |
+| 0.12.0 | Skills (D8); sheets: `common.md`, plain PHP, generic path, Magento 1, Magento 2, Symfony 5+, the Oro family; `frameworks.yaml` (D3, D4) | `skills/legacy-discovery/`, `skills/legacy-refactoring/` |
 | 0.13.0 | `characterize` (D1, D6), standalone: its inputs are a use case name, its entry point and its files; `recover.mts` with `detect`, `stable` | `workflows/characterize.yaml`, `scripts/recover.mts`, `scripts/recover.sh`, `claude-plugin/commands/characterize.md` |
-| 0.14.0 | `flow-recover` (D1, D2, D5 to D8); the rest of `recover.mts` | `workflows/flow-recover.yaml`, `claude-plugin/commands/recover.md` |
+| 0.14.0 | `flow-recover` (D1, D2, D5 to D7); the rest of `recover.mts` | `workflows/flow-recover.yaml`, `claude-plugin/commands/recover.md` |
 | Later | Laravel, WordPress, Express, NestJS, Akeneo sheets, one small release each | Sheets |
 
 Each release bumps `version` in `manifest.yaml` and `PACK_VERSION` in `claude-plugin/scripts/setup.sh`, and adds its
