@@ -463,8 +463,11 @@ If an item is missing, Claude Code shows a message. Run `/flow:setup` to install
 
 ## Take over a legacy project
 
-A legacy project has no `openspec/specs/` to start from. Two skills of the pack cover that case; no workflow calls
-them yet, so you use them in an interactive session, for example during `/flow:explore`:
+A legacy project has no `openspec/specs/` to start from. Two skills of the pack cover that case. No workflow calls
+them yet: in an interactive session, for example during `/flow:explore`, ask your agent to read
+`skills/legacy-discovery/SKILL.md` or `skills/legacy-refactoring/SKILL.md` in the pack. With the pack installed in
+your project (`awf workflow install` run from the project, which writes `.awf/workflow-packs/openspec-tdd/`), the
+files sit inside the project, where an agent confined to it can read them.
 
 - `legacy-discovery` recovers use cases, aggregates and bounded contexts from the code, from the output of tools
   first. Each finding carries a location, a source and a confidence. Its sheets in

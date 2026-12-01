@@ -112,7 +112,7 @@ there. `oro:entity-alias:debug` maps the plural alias `users` to `Oro\Bundle\Use
   configurable classes, `--scope` and `--attr` narrow it. Fields with `extend.owner = Custom` were added from the UI.
 - Entity configuration annotations and attributes: `git grep -P -n '(@|#\[)Config(Field)?\('` matches both forms.
 - Workflow and operation actions write entity properties by property path in YAML (`$.data.status`, `$entity.owner`):
-  `git grep -P -n '\$[.a-zA-Z_]+'`. -- ':(glob)**/workflows*.yml' ':(glob)**/actions*.yml' ':(glob)**/processes*.yml'
+  `git grep -P -n '\$[.a-zA-Z_]+' -- ':(glob)**/workflows*.yml' ':(glob)**/actions*.yml' ':(glob)**/processes*.yml'`.
 - `ConfigManager::set('<key>', ...)` writes system configuration, often from a data fixture:
   `git grep -P -n -e "[cC]onfigManager\)?->set\('[a-z_]+\.[a-z_]+'"`.
 

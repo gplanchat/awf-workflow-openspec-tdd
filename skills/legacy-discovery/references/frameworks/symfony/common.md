@@ -1,8 +1,7 @@
 # Symfony, 5.0 to 7.x
 
-Applies to: 5.0 to 7.4. Detected by: `symfony/framework-bundle` or `symfony/http-kernel` in `composer.lock`; the
-version is the one of `symfony/framework-bundle` when both are present, because other frameworks (Laravel, Drupal)
-also depend on `symfony/http-kernel`.
+Applies to: 5.0 to 7.4. Detected by: `symfony/framework-bundle` in `composer.lock`. `symfony/http-kernel` alone is no
+proof: other frameworks (Laravel, Drupal) also depend on it.
 Extends: nothing.
 
 Every command below runs as `php bin/console <command>` from the directory that holds `composer.json`, in the `dev`
