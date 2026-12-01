@@ -144,10 +144,11 @@ oro-platform:
 ```
 
 `recover.sh` runs the tools of each level from the base up; an upper level replaces a command of the same tool below
-it. Your project replaces any default in `.awf/recover.yaml`, the file of D6, under `tools.<framework>.<tool>`, for a
+it. Two products that extend the same level (OroCRM and OroCommerce in one lock file) both apply, in the order of
+`frameworks.yaml`. A `whitelist` entry is a table name or a glob over table names (`oro_enum_*`). Your project replaces any default in `.awf/recover.yaml`, the file of D6, under `tools.<framework>.<tool>`, for a
 console in a container or a non-standard path. This file stays separate from `.awf/languages.yaml`, whose parser reads
 every top-level key as a language. A version outside every group, or an unknown framework, takes the generic entry
-(plain PHP or plain Node), and `discover.json` names it.
+(`php-plain` or `node-plain`, marked `generic: true`), and `discover.json` names it.
 
 The workflows do not branch on the framework, because awf conditions read the text output of a step. A new version
 group is one entry and one sheet.
@@ -189,8 +190,10 @@ subcommands move with them. Every subcommand writes under `.awf/status/recover/`
 | `data` | `data` of `.awf/recover.yaml` | `data.jsonl`: column names and configuration keys of whitelisted tables | The source is inside the repository tree |
 | `stable` | Two outputs of a golden master | The fields that differ | A field differs |
 
-`resolve` takes string literals from `git grep -P`, a text search: a literal built at run time escapes it. A link found by
-`git grep -P` alone stays at `medium` confidence at most; the trace confirms or rules it out.
+`resolve` takes string literals from `git grep -P`, a text search: a literal built at run time escapes it. A link
+found by `git grep -P` alone stays at `medium` confidence at most; the trace confirms or rules it out. Text searches use
+`git grep -P` because git is present wherever the pack runs; it needs a git built with PCRE, and it searches tracked
+files unless `--no-index` is given.
 
 Tests, in `scripts/recover.test.mts`: a stack of three levels; a version outside every group; two stacks in two
 directories; an `extends` override; `resolve` with and without a trace; `dead-code` with each class; `data` on a dump
