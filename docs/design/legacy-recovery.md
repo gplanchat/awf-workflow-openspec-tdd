@@ -166,9 +166,9 @@ entry points; services and injection; how a string identifier resolves to a clas
 (`Mage::getModel('catalog/product')` to `Mage_Catalog_Model_Product`); magic accessors; events and observers. The
 search patterns (`rg` expressions) of each framework live in its sheets.
 
-Checked on 2026-12-01 with awf 0.12.0: an agent step receives the text of `SKILL.md` and the absolute path of the
-skill directory, without the files of `references/`; the agent reads them with `Read`. The pack sets
-`awf_version: ">=0.11.9"`; the same check runs on 0.11.9 before 0.12.0, or the floor rises. A pack installed under the
+Checked on 2026-12-01 with awf 0.11.9 (the floor of the manifest) and 0.12.0: an agent step receives the text of
+`SKILL.md` and the absolute path of the skill directory, without the files of `references/`; the agent reads them
+with `Read`. A pack installed under the
 home directory sits outside the project, where a sandbox hook can deny that read. `recover.sh sheets` therefore copies
 the sheets of the detected stacks into `.awf/status/recover/sheets.md`, inside the project, and the prompt names that
 file.
