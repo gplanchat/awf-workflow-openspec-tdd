@@ -461,6 +461,21 @@ If an item is missing, Claude Code shows a message. Run `/flow:setup` to install
 2. Point its `workflow` at an existing `tdd-slice-*` workflow, or add one to the pack with its prompts in `prompts/`
    and its skill in `skills/`.
 
+## Take over a legacy project
+
+A legacy project has no `openspec/specs/` to start from. Two skills of the pack cover that case; no workflow calls
+them yet, so you use them in an interactive session, for example during `/flow:explore`:
+
+- `legacy-discovery` recovers use cases, aggregates and bounded contexts from the code, from the output of tools
+  first. Each finding carries a location, a source and a confidence. Its sheets in
+  `skills/legacy-discovery/references/frameworks/` say where Symfony 5 to 7, Magento 1 and 2, OroPlatform, OroCRM,
+  OroCommerce and Marello declare entry points, services, events and data, and which commands list them.
+- `legacy-refactoring` orders the refactoring: a golden master before any move, seams, strangler fig, branch by
+  abstraction, Mikado, and the choice of where to start.
+
+The workflows `characterize` and `flow-recover` follow in later versions; `docs/design/legacy-recovery.md`
+describes them.
+
 ## Known limitations
 
 - After `flow-accept` merges `docs/propose-<change>` into main, the branch and its worktree stay. `flow-sync` and

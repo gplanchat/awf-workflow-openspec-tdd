@@ -74,8 +74,8 @@ Stage 1, `discover`:
 | Step | Tool | Left to the agent |
 |---|---|---|
 | Frameworks | `recover.sh detect` (lock and version files) | Nothing |
-| Entry points | Console of the framework (`debug:router`, `route:list`, merged Magento configuration), crontab, `RewriteRule` and nginx `location` lines, `rg` with the dispatch patterns of the sheets | The meaning of a custom dispatch that `rg` lists. A generic tool does not extract the discriminant of a hand-written `switch` |
-| Write map | References of setters (static analysis), `rg` for string accessors (`setData('key')`, array access, `__set`, `__call`), `UPDATE` statements, the database schema | Grouping state written together into candidate aggregates, with the invariants around it. No tool computes an invariant |
+| Entry points | Console of the framework (`debug:router`, `route:list`, merged Magento configuration), crontab, `RewriteRule` and nginx `location` lines, `git grep -P` with the dispatch patterns of the sheets | The meaning of a custom dispatch that `git grep -P` lists. A generic tool does not extract the discriminant of a hand-written `switch` |
+| Write map | References of setters (static analysis), `git grep -P` for string accessors (`setData('key')`, array access, `__set`, `__call`), `UPDATE` statements, the database schema | Grouping state written together into candidate aggregates, with the invariants around it. No tool computes an invariant |
 | Contexts | `recover.sh coupling` (files changed together), tables shared according to the write map, the dependency graph (deptrac, dependency-cruiser, `callgraph` for Go) | Vocabulary and the final grouping, which depend on the meaning of names. A grouping the tooled clues do not support becomes an open point |
 | Composition | Dump of the service container, compiled metadata, merged configuration, the Composer class map, `recover.sh resolve` | The naming convention of an unknown framework, when the exact join fails |
 | Dead code | Detector of the language (shipmonk/dead-code-detector, knip, `deadcode`, rustc warnings), `recover.sh dead-code` | An opinion on candidates classified as possible dynamic calls |
@@ -163,7 +163,7 @@ plain PHP, then Laravel 6 and later, WordPress, Express, NestJS and Akeneo PIM C
 Each framework has `references/frameworks/<framework>/common.md` and one sheet per version group, with five sections:
 entry points; services and injection; how a string identifier resolves to a class
 (`Mage::getModel('catalog/product')` to `Mage_Catalog_Model_Product`); magic accessors; events and observers. The
-search patterns (`rg` expressions) of each framework live in its sheets.
+search patterns (`git grep -P` expressions) of each framework live in its sheets.
 
 Checked on 2026-12-01 with awf 0.11.9 (the floor of the manifest) and 0.12.0: an agent step receives the text of
 `SKILL.md` and the absolute path of the skill directory, without the files of `references/`; the agent reads them
@@ -183,14 +183,14 @@ subcommands move with them. Every subcommand writes under `.awf/status/recover/`
 |---|---|---|---|
 | `detect` | Lock and version files | `frameworks.json` | Never |
 | `sheets` | `frameworks.json` | `sheets.md` | Never |
-| `resolve` | String literals listed by `rg --json` in code and configuration, the class map, the conventions of `frameworks.yaml`, an optional trace | `resolve.jsonl`: links string to symbol, `static`, `runtime` or both | Never |
+| `resolve` | String literals listed by `git grep -P` in code and configuration, the class map, the conventions of `frameworks.yaml`, an optional trace | `resolve.jsonl`: links string to symbol, `static`, `runtime` or both | Never |
 | `coupling` | `git log --name-only`, bounded by `coupling.since` of `.awf/recover.yaml` (default: 2 years) | `coupling.jsonl`: file pairs with counts | Never |
 | `dead-code` | Detector output, golden master coverage, `resolve.jsonl` | `dead-code.jsonl`, three classes | Never |
 | `data` | `data` of `.awf/recover.yaml` | `data.jsonl`: column names and configuration keys of whitelisted tables | The source is inside the repository tree |
 | `stable` | Two outputs of a golden master | The fields that differ | A field differs |
 
-`resolve` takes string literals from `rg`, a text search: a literal built at run time escapes it. A link found by
-`rg` alone stays at `medium` confidence at most; the trace confirms or rules it out.
+`resolve` takes string literals from `git grep -P`, a text search: a literal built at run time escapes it. A link found by
+`git grep -P` alone stays at `medium` confidence at most; the trace confirms or rules it out.
 
 Tests, in `scripts/recover.test.mts`: a stack of three levels; a version outside every group; two stacks in two
 directories; an `extends` override; `resolve` with and without a trace; `dead-code` with each class; `data` on a dump
@@ -235,7 +235,7 @@ Each step writes `.awf/status/recover/<step>.jsonl`, one finding per line, and `
 
 ```json
 {"id": "W-12", "kind": "write", "file": "app/code/Shop/Helper/Order.php", "line": 88,
- "source": "rg", "confidence": "medium", "justification": "setData('status') found by text search"}
+ "source": "git-grep", "confidence": "medium", "justification": "setData('status') found by text search"}
 ```
 
 | Confidence | Condition |

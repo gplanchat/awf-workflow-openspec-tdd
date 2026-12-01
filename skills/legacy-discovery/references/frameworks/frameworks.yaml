@@ -1,0 +1,169 @@
+# Frameworks known to the legacy track: detection, version groups, default tool commands, configuration file types and
+# database tables. Format in SHEET-FORMAT.md. A project overrides any tool command in .awf/recover.yaml, under
+# tools.<framework>.<tool>. Levels of a stack run from the base (no `extends`) to the product; two products that extend
+# the same level (oro-crm and oro-commerce in one lock file) both apply, in the order of this file.
+
+php-plain:
+  name: PHP without a framework
+  generic: true
+  groups:
+    any: {from: "", to: "", sheet: php-plain/common.md}
+  tools:
+    classmap: composer dump-autoload -o
+
+node-plain:
+  name: Node.js without a known framework
+  generic: true
+  groups:
+    any: {from: "", to: "", sheet: node-plain/common.md}
+
+symfony:
+  name: Symfony
+  detect:
+    # symfony/http-kernel alone also comes with Laravel and Drupal.
+    composer: [symfony/framework-bundle]
+  groups:
+    "5": {from: "5.0", to: "5.99", sheet: symfony/5.md}
+    "6": {from: "6.0", to: "6.99", sheet: symfony/6.md}
+    "7": {from: "7.0", to: "7.99", sheet: symfony/7.md}
+  tools:
+    entry_points: php bin/console debug:router --format=json
+    container_dump: php bin/console debug:container --format=json --show-arguments
+    events: php bin/console debug:event-dispatcher --format=json
+    classmap: composer dump-autoload -o
+  config_files:
+    routes: "{config/routes.yaml,config/routes/**/*.{yaml,yml,xml,php},src/**/Resources/config/routing*/**}"
+    services: "{config/services*.{yaml,yml,xml,php},config/packages/**/*.{yaml,yml,xml,php},src/**/Resources/config/**/*.{yaml,yml,xml,php}}"
+    doctrine_mapping: "{config/doctrine/**/*.orm.xml,src/**/Resources/config/doctrine/**/*.orm.{xml,yml}}"
+  whitelist: []
+  secrets: [sessions, rememberme_token]
+
+magento-1:
+  name: Magento 1 / OpenMage LTS
+  detect:
+    composer: [openmage/magento-lts]
+    file: {path: app/Mage.php, version: "'major'\\s*=>\\s*'(\\d+)'"}
+  groups:
+    "1": {from: "1", to: "1.99", sheet: magento-1/1.md}
+    "19-20": {from: "19.0", to: "20.99", sheet: magento-1/19-20.md}
+    "21": {from: "21.0", to: "", sheet: magento-1/21.md}
+  # Magento 1 has no command that lists its merged configuration. These defaults call a dump script that the project
+  # writes (magento-1/common.md describes it); n98-magerun is the third-party alternative.
+  tools:
+    entry_points: php shell/awf-config-dump.php global frontend admin adminhtml crontab default/crontab/jobs
+    container_dump: php shell/awf-config-dump.php global/models global/blocks global/helpers
+    events: php shell/awf-config-dump.php global/events frontend/events adminhtml/events
+    classmap: n98-magerun.phar dev:module:rewrite:list --format=json
+  config_files:
+    modules: app/etc/modules/*.xml
+    config: app/code/*/*/*/etc/config.xml
+    system: app/code/*/*/*/etc/system.xml
+    adminhtml: app/code/*/*/*/etc/adminhtml.xml
+    api: app/code/*/*/*/etc/{api,api2}.xml
+    layout: app/design/*/*/*/layout/**/*.xml
+  whitelist: [core_resource, core_website, core_store_group, core_store, eav_entity_type, eav_attribute, eav_attribute_set, eav_attribute_group, eav_entity_attribute, catalog_eav_attribute, customer_eav_attribute, core_layout_update, core_layout_link]
+  secrets: [core_config_data]
+
+magento-2:
+  name: Magento 2 / Adobe Commerce
+  detect:
+    # magento/framework is versioned 100.x to 103.x, not 2.x.
+    composer: [magento/product-community-edition, magento/product-enterprise-edition]
+  groups:
+    "2.0-2.1": {from: "2.0", to: "2.1.99", sheet: magento-2/2.0-2.1.md}
+    "2.2": {from: "2.2", to: "2.2.99", sheet: magento-2/2.2.md}
+    "2.3-2.4": {from: "2.3", to: "", sheet: magento-2/2.3-2.4.md}
+  # Magento 2 core has no command that lists routes or observers: n98-magerun2 (third party) does.
+  # setup:di:compile writes generated/; read generated/metadata/<area>.php afterwards.
+  tools:
+    entry_points: n98-magerun2.phar route:list --format=json
+    container_dump: php bin/magento setup:di:compile
+    events: n98-magerun2.phar dev:module:observer:list --format=json
+    classmap: composer dump-autoload --optimize
+  config_files:
+    modules: app/etc/config.php
+    routes: "{app/code/*/*,vendor/*/*}/etc/*/routes.xml"
+    webapi: "{app/code/*/*,vendor/*/*}/etc/webapi.xml"
+    di: "{app/code/*/*,vendor/*/*}/etc/**/di.xml"
+    events: "{app/code/*/*,vendor/*/*}/etc/**/events.xml"
+    crontab: "{app/code/*/*,vendor/*/*}/etc/crontab.xml"
+    queue: "{app/code/*/*,vendor/*/*}/etc/{communication,queue_consumer,queue_topology,queue_publisher,queue}.xml"
+    graphql: "{app/code/*/*,vendor/*/*}/etc/schema.graphqls"
+    db_schema: "{app/code/*/*,vendor/*/*}/etc/db_schema.xml"
+  whitelist: [store_website, store_group, store, eav_entity_type, eav_attribute, eav_attribute_set, eav_attribute_group, eav_entity_attribute, catalog_eav_attribute, customer_eav_attribute, setup_module, patch_list, queue]
+  secrets: [core_config_data]
+
+# The Oro levels set no tools: a value would replace the Symfony command of the same tool. Their other dump commands
+# (oro:api:dump, oro:debug:operation...) are in the sheets.
+oro-platform:
+  name: OroPlatform
+  extends: symfony
+  detect:
+    composer: [oro/platform]
+  groups:
+    "5.0": {from: "5.0", to: "5.0.99", sheet: oro-platform/5.0.md}
+    "5.1-6.0": {from: "5.1", to: "6.0.99", sheet: oro-platform/5.1-6.0.md}
+    "6.1": {from: "6.1", to: "", sheet: oro-platform/6.1.md}
+  config_files:
+    bundles: "**/Resources/config/oro/bundles.yml"
+    routing: "**/Resources/config/oro/routing.yml"
+    api: "**/Resources/config/oro/api.yml"
+    actions: "**/Resources/config/oro/actions.yml"
+    workflows: "**/Resources/config/oro/workflows{.yml,/**/*.yml}"
+    processes: "**/Resources/config/oro/processes.yml"
+    datagrids: "**/Resources/config/oro/datagrids.yml"
+    navigation: "**/Resources/config/oro/navigation.yml"
+    search: "**/Resources/config/oro/search.yml"
+    entity: "**/Resources/config/oro/{entity,entity_config,entity_extend}.yml"
+    system_configuration: "**/Resources/config/oro/system_configuration.yml"
+    features: "**/Resources/config/oro/features.yml"
+    mq_topics: "**/Resources/config/mq_topics.yml"
+    bundle_less: "config/oro/**/*.yml"
+    migrations: "{**/Migrations,migrations}/**/*.php"
+  # oro_enum_*: the per-enum tables of versions before 6.1 (a glob over table names).
+  whitelist: [oro_entity_config, oro_entity_config_field, oro_entity_config_index_value, oro_entity_config_log, oro_entity_config_log_diff, oro_attribute_family, oro_attribute_group, oro_attribute_group_rel, oro_workflow_definition, oro_workflow_step, oro_workflow_trans_trigger, oro_workflow_restriction, oro_workflow_entity_acl, oro_process_definition, oro_process_trigger, oro_cron_schedule, oro_navigation_menu_upd, oro_migrations, oro_migrations_data, oro_config, oro_enum_option, "oro_enum_*"]
+  secrets: [oro_config_value, oro_integration_transport, oro_email_origin, rememberme_token, oro_user_api]
+
+oro-crm:
+  name: OroCRM
+  extends: oro-platform
+  detect:
+    composer: [oro/crm]
+  groups:
+    "5.0": {from: "5.0", to: "", sheet: oro-crm/5.0.md}
+  config_files:
+    channels: "**/Resources/config/oro/channels.yml"
+    entity_hidden_fields: "**/Resources/config/oro/entity_hidden_fields.yml"
+  whitelist: [orocrm_channel, orocrm_channel_entity_name]
+  secrets: []
+
+oro-commerce:
+  name: OroCommerce
+  extends: oro-platform
+  detect:
+    composer: [oro/commerce]
+  groups:
+    "5.0-5.1": {from: "5.0", to: "5.1.99", sheet: oro-commerce/5.0-5.1.md}
+    "6.0": {from: "6.0", to: "", sheet: oro-commerce/6.0.md}
+  config_files:
+    api_frontend: "**/Resources/config/oro/api_frontend.yml"
+    website_search: "**/Resources/config/oro/website_search.yml"
+    routing_frontend: "**/Resources/config/oro/routing*.yml"
+    theme: "{**/Resources/views,templates}/layouts/*/theme.yml"
+    layout_updates: "{**/Resources/views,templates}/layouts/*/*/**/*.yml"
+    storefront_datagrids: "**/Resources/views/layouts/*/config/datagrids.yml"
+  whitelist: [oro_rule, oro_ship_method_configs_rule, oro_ship_method_config, oro_ship_method_type_config, oro_shipping_rule_destination, oro_payment_mtds_cfgs_rl, oro_payment_method_config, oro_price_rule, oro_price_list, oro_web_catalog, oro_web_catalog_content_node, oro_web_catalog_variant, oro_redirect_slug, oro_cms_content_widget, oro_website, oro_theme_configuration]
+  secrets: [oro_customer_user_api]
+
+marello:
+  name: Marello
+  extends: oro-platform
+  detect:
+    # Marello versions do not follow Oro's: Marello 5.0 requires OroPlatform 5.1, Marello 6.x requires 6.0.
+    composer: [marellocommerce/marello]
+  groups:
+    "5.0": {from: "5.0", to: "", sheet: marello/5.0.md}
+  config_files:
+    workflows: "**/Marello/Bundle/*/Resources/config/oro/workflows/*.yml"
+  whitelist: [marello_rule, marello_sales_channel_type, marello_sales_channel_group, marello_sales_sales_channel]
+  secrets: [marello_webhook]
