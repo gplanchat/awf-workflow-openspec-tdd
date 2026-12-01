@@ -1,39 +1,56 @@
 # Design: recovering the specs of a legacy project
 
-Status: draft for review, 2026-12-01. Target: openspec-tdd 0.12.0 to 0.14.0, Mikado later. Not yet reviewed.
+- Status: draft, revision 2 (2026-12-01).
+- Target: pack versions 0.12.0 to 0.14.0; Mikado in a later design.
+- Review: first EGM review on revision 1; this revision answers its findings.
 
 ## Context
 
 openspec-tdd applies OpenSpec changes test first. It assumes that `openspec/specs/` describes what the code does. A
-legacy project has no such specs, and often no domain model, no layers and few tests: entities are anemic, their state
-is written from helpers and managers, and the framework composes the code through configuration files and strings.
+legacy project has no such specs, and often no domain model, no layers and few tests. Its entities are anemic (they
+hold data and no behaviour): helpers and managers write their state, and the framework composes the code through
+configuration files and strings.
 
-This design adds a legacy track to the pack. You recover the main specs of an existing project from its code, review
-them as an ordinary change, then refactor the code in small TDD changes, each protected by a golden master (a test that
-records what the current code outputs for chosen inputs and fails when that output changes).
+This design adds a legacy track to the pack. You recover the main specs of an existing project from its code and
+review them as an ordinary change. You then refactor the code in small TDD changes, each protected by a golden master
+(a test that records what the current code outputs for chosen inputs and fails when that output changes).
 
-The track maps legacy discovery onto OpenSpec:
+The track maps discovery onto OpenSpec:
 
 | Discovery | OpenSpec |
 |---|---|
 | Bounded context | Capability (`openspec/specs/<capability>/spec.md`) |
 | Use case | Requirement |
 | Golden master case | Scenario |
-| Finding that no tool proves | Open question in `design.md` |
+| Finding at `low` confidence (D7) | Open question in the `design.md` of the change |
+
+## Glossary
+
+- **Open point**: a question the discovery report names for a person to settle, because no tool settles it.
+- **Hot spot**: a file that changes often and is complex (change count times complexity), a refactoring priority.
+- **Gate**: a check of `flow.sh gate <name>` that fails a workflow with code 30. This design cites `scope` (files
+  outside the write scope of the command), `validation` (`openspec validate --strict`), `deltas`, `dod` (the
+  Definition of Done section of `tasks.md` is readable), `manual` and `levels`.
+- **EGM review**: the seven review agents of `flow-review`.
+- **Seam** (Michael Feathers): a place where you can change the behaviour of code without editing it there, such as
+  a constructor argument or an overridable method.
+- **Strangler fig**: new code grows around the old one, behind a routing point, until the old code has no caller.
+- **Anti-corruption layer**: a translation layer that keeps the model of one context out of another.
+- **Event Storming**: a workshop that maps a domain as domain events, commands, actors and policies on a timeline.
 
 ## Goals
 
-- Recover the main specs of a project from its code, as a change that people review and accept.
+- Recover the main specs of a project from its code, as changes that people review and accept.
 - Pin the behaviour of a use case with a golden master before any extraction, rename or move.
-- Give each finding a location (`file:line`), a confidence and its justification.
-- Produce the same findings from one run to the next on the same commit.
+- Give each finding a location (`file:line`), a source, a confidence and its justification.
+- Produce the same tool findings (`source` other than `agent`) from one run to the next on the same commit.
 
 ## Non-goals
 
 - Deleting dead code. The track classifies candidates; a person decides.
-- Writing the main specs directly. Recovered specs go through the change cycle.
+- Writing `openspec/specs/` directly. Recovered specs go through the change cycle.
 - Reading production logs. The track has no access to them.
-- Mikado refactoring. It comes in a later change (see [Later: Mikado](#later-mikado)).
+- Mikado refactoring, left to a later design.
 
 ## Decisions
 
@@ -41,69 +58,103 @@ The track maps legacy discovery onto OpenSpec:
 
 Each step calls an existing tool when one exists: static analysis, a dead code detector, `git log`, the console of the
 framework, the Composer class map, coverage, an Xdebug trace. These tools return the same result for the same commit
-and run faster than an agent. An agent step exists only where tooling falls short, works on the files the tools wrote,
-and each agent step below names the gap that justifies it. This extends the rule the pack already applies: transitions
+and run faster than an agent. An agent step exists only where tooling falls short, and it works on the files the tools
+wrote. Each agent part below names the gap that justifies it. The pack already applies this rule: its transitions
 depend on the exit codes of tools.
 
-`flow-recover` runs discovery, then `characterize` for each use case you select, then writes the specs. A scenario
-comes from a golden master case; a use case without a golden master gets scenarios read from the code, at `medium`
-confidence at most (D7), and the `design.md` of the change lists it. Steps of `flow-recover`:
+The track runs in three stages:
 
-| Step | Tool | Left to the agent, and why |
+1. `flow-recover step=discover` writes findings under `.awf/status/recover/` and changes no tracked file.
+2. `characterize` pins each use case you select, on its own code branch, which you merge.
+3. `flow-recover step=specs` reads the findings and the golden masters on the main branch, then calls `flow-propose`
+   with a request built from them (D2).
+
+Stage 1, `discover`:
+
+| Step | Tool | Left to the agent |
 |---|---|---|
-| Frameworks | `recover.sh detect` (lock files, version files) | Nothing |
-| Entry points | Console of the framework (`debug:router`, `route:list`, merged Magento configuration), crontab, `RewriteRule` and nginx `location` lines, a search for dispatch patterns (`$_GET['action']`, `switch` on the HTTP method, `include` of a variable, `argv`) | The meaning of a custom dispatch the search lists: no generic tool extracts the discriminant of a hand-written `switch` |
-| Write map | References of setters (static analysis), search for string accessors (`setData('key')`, array access, `__set`/`__call`), `UPDATE` statements, the database schema | Grouping state written together into candidate aggregates, and the invariants around it: no tool computes an invariant |
-| Contexts | Change coupling from `git log --name-only`, tables shared according to the write map, the dependency graph (deptrac, dependency-cruiser, `callgraph` for Go) | Vocabulary and the final grouping: no tool extracts the meaning of names. A grouping the tooled clues do not support becomes a hot spot (an open point the report names for a person to settle) |
-| Composition | Dump of the service container, compiled metadata, merged configuration, the Composer class map, `recover.sh resolve` (string literals joined with symbols); at run time, the trace taken during the golden master | The naming convention of an unknown framework, when the exact join fails |
-| Dead code | Detector of the language (shipmonk/dead-code-detector, knip, `deadcode`, rustc warnings), `recover.sh dead-code` (join with coverage, classification) | An opinion on candidates classified as possible dynamic calls |
-| Specs | `openspec validate --strict` and the existing gates | Writing requirements and scenarios from the findings: no tool writes this prose |
-| Event Storming (optional) | `recover.sh board-check` (rules of the board) | Naming events and commands from the findings |
+| Frameworks | `recover.sh detect` (lock and version files) | Nothing |
+| Entry points | Console of the framework (`debug:router`, `route:list`, merged Magento configuration), crontab, `RewriteRule` and nginx `location` lines, `rg` with the dispatch patterns of the sheets | The meaning of a custom dispatch that `rg` lists. A generic tool does not extract the discriminant of a hand-written `switch` |
+| Write map | References of setters (static analysis), `rg` for string accessors (`setData('key')`, array access, `__set`, `__call`), `UPDATE` statements, the database schema | Grouping state written together into candidate aggregates, with the invariants around it. No tool computes an invariant |
+| Contexts | `recover.sh coupling` (files changed together), tables shared according to the write map, the dependency graph (deptrac, dependency-cruiser, `callgraph` for Go) | Vocabulary and the final grouping, which depend on the meaning of names. A grouping the tooled clues do not support becomes an open point |
+| Composition | Dump of the service container, compiled metadata, merged configuration, the Composer class map, `recover.sh resolve` | The naming convention of an unknown framework, when the exact join fails |
+| Dead code | Detector of the language (shipmonk/dead-code-detector, knip, `deadcode`, rustc warnings), `recover.sh dead-code` | An opinion on candidates classified as possible dynamic calls |
+| Event Storming (optional) | `recover.sh board-check` | Naming events and commands from the findings |
 
-Steps of `characterize`:
+Stage 3, `specs`: the agent of `flow-propose` writes requirements and scenarios from the findings; no tool writes this
+prose. `openspec validate --strict` and the existing gates check the result.
 
-| Step | Tool | Left to the agent, and why |
+`characterize`:
+
+| Step | Tool | Left to the agent |
 |---|---|---|
-| Inputs | Coverage and branches of the use case | Choosing input partitions: no tool derives meaningful partitions |
+| Inputs | Coverage and branches of the use case | Choosing input partitions, which no tool derives |
 | Capture | Snapshot library of the language (spatie/phpunit-snapshot-assertions, vitest `toMatchSnapshot`, goldie, insta) | Writing the test |
-| Stability | Two runs, then a diff of the outputs (`recover.sh stable`) | Masks for the fields the diff shows unstable (dates, ids), and only those |
-| Guard | The test passes on the current code; coverage of the files of the use case; mutation when the registry declares `mutation` | Nothing |
+| Stability | `reset` command (D6), then two runs and `recover.sh stable` | Masks for the fields `stable` reports as unstable (dates, ids), and only those |
+| Guard | The test passes on the current code; coverage of the files of the use case; mutation when `mutation_cmd` is set in `.awf/languages.yaml` and a file of the use case matches `mutation` | Nothing |
+
+When the snapshot library is missing, `characterize` stops with code 2 and names the package to install; it edits no
+dependency file.
 
 ### D2. The change that carries the recovered specs
 
-`flow-recover` writes a change named `docs-recover-<capability>`, one per bounded context, whose deltas only add
-requirements. It then follows the existing cycle: `flow-review` (the EGM review agents), `flow-accept`, `flow-sync`. `check-synced`
-keeps its meaning, and a person accepts every recovered requirement.
+`flow-recover step=specs` calls `flow-propose` once per capability, with the change name
+`docs-recover-<capability>` and a `request` built from the findings. The change then follows the existing cycle:
+`flow-review`, `flow-accept`, `flow-sync`. Reusing `flow-propose` keeps its worktree (`docs/propose-<change>`), its
+gates, its fix loop and its commit. Its tree holds only `openspec/changes/<change>/`, which the `scope` gate requires;
+the golden masters live on their own branches (D1, stage 2).
 
-The change carries a Definition of Done whose criteria are marked `Manual`, and a `[docs]` review task. Checked on
-2026-12-01 against main (0.11.0) on a throwaway repository: the `validation`, `deltas`, `dod`, `manual` and `levels`
-gates pass on such a change, and the task classifies as manual. The `scope` gate of `propose` was not run.
+The deltas only add requirements. When `openspec/specs/<capability>/` already exists, `step=specs` stops with code 30
+for that capability and names it: you revise the existing spec with `flow-update`. A second run on a capability whose
+change is not yet accepted also stops and names the change.
 
-The findings live under `.awf/status/recover/`, not in `.awf/briefs/<change>.md`, which `/flow:brainstorm` and the
-workshops already share.
+The change carries a `[docs]` review task and a Definition of Done whose criteria are marked `Manual`. Checked on
+2026-12-01 on a throwaway repository with pack 0.11.0: the `validation`, `deltas`, `dod`, `manual` and `levels` gates
+pass on such a change, and the task classifies as manual. The `scope` gate is still to run through `flow-propose`,
+before 0.14.0.
+
+The findings live under `.awf/status/recover/` of the main worktree, next to the reports of the other workflows; a
+project ignores `.awf/status/` in git. The workshops and `/flow:brainstorm` already share `.awf/briefs/<change>.md`,
+so findings do not go there.
 
 ### D3. Framework detection and the framework table
 
-`recover.sh detect` writes `.awf/status/recover/frameworks.json`: one entry per directory (`dir`), each with an
-ordered stack from the base to the product, and for each level its version, its version group and its proof
-(`file:line`). A directory can hold Symfony, then OroPlatform, then OroCommerce. Sources: `composer.lock`,
-`package-lock.json` (or `pnpm-lock.yaml`, `yarn.lock`), `app/Mage.php` for Magento 1, `wp-includes/version.php` for
-WordPress.
+`recover.sh detect` writes `.awf/status/recover/frameworks.json`: one entry per directory, each with an ordered stack
+from the base to the product.
 
-The pack ships `references/frameworks/frameworks.yaml`. One entry per framework and version group gives the version
-bounds, `extends: <framework>` for the level below, the command of each tool (`entry_points`, `container_dump`,
-`classmap`, `events`, one line per configuration file type for Oro and Akeneo), the whitelist of D6 and the sheets to
-read. `recover.sh` runs the tools of each level from the base up; an upper level overrides a command of the same tool
-below it. A project overrides a command in `.awf/recover.yaml` under `tools.<framework>.<tool>`, for a console in a
-container or a non-standard path. This file is separate from `.awf/languages.yaml`, whose parser reads every
-top-level key as a language. A version outside every group, or an unknown framework, takes the
-generic entry (plain PHP or plain Node), and the report names it.
+```json
+[{"dir": "app", "stack": [
+  {"framework": "symfony", "version": "6.4.12", "group": "6", "proof": "app/composer.lock:812"},
+  {"framework": "oro-platform", "version": "6.0.3", "group": "6", "proof": "app/composer.lock:2301"},
+  {"framework": "oro-commerce", "version": "6.0.3", "group": "6", "proof": "app/composer.lock:2287"}]}]
+```
 
-The workflows branch on nothing: awf conditions read the text output of a step, not a JSON file, and a list of stacks
-would multiply branches. A new version group is one entry and one sheet.
+Sources: `composer.lock`, `package-lock.json` (or `pnpm-lock.yaml`, `yarn.lock`), `app/Mage.php` for Magento 1,
+`wp-includes/version.php` for WordPress.
 
-Version bounds come from the official documentation of each framework, each one citing the change that justifies it
-(a command or option added or removed, a change in injection or events). None is set from memory.
+The pack ships `references/frameworks/frameworks.yaml`, a table of defaults:
+
+```yaml
+oro-platform:
+  extends: symfony
+  groups:
+    "6": {from: "6.0", to: "6.99", sheet: oro/6.md}
+  tools:
+    entry_points: php bin/console debug:router --format=json
+  whitelist: [oro_entity_config, oro_entity_config_field]
+```
+
+`recover.sh` runs the tools of each level from the base up; an upper level replaces a command of the same tool below
+it. Your project replaces any default in `.awf/recover.yaml`, the file of D6, under `tools.<framework>.<tool>`, for a
+console in a container or a non-standard path. This file stays separate from `.awf/languages.yaml`, whose parser reads
+every top-level key as a language. A version outside every group, or an unknown framework, takes the generic entry
+(plain PHP or plain Node), and `discover.json` names it.
+
+The workflows do not branch on the framework, because awf conditions read the text output of a step. A new version
+group is one entry and one sheet.
+
+Version bounds come from the official documentation of each framework. Each bound cites the change that justifies it:
+a command or option added or removed, a change in injection or in events.
 
 Frameworks: Magento 1, Magento 2, Symfony 5 and later, the Oro family (OroPlatform, OroCRM, OroCommerce, Marello),
 plain PHP, then Laravel 6 and later, WordPress, Express, NestJS and Akeneo PIM CE.
@@ -112,109 +163,135 @@ plain PHP, then Laravel 6 and later, WordPress, Express, NestJS and Akeneo PIM C
 
 Each framework has `references/frameworks/<framework>/common.md` and one sheet per version group, with five sections:
 entry points; services and injection; how a string identifier resolves to a class
-(`Mage::getModel('catalog/product')` to `Mage_Catalog_Model_Product`); magic accessors; events and observers.
+(`Mage::getModel('catalog/product')` to `Mage_Catalog_Model_Product`); magic accessors; events and observers. The
+search patterns (`rg` expressions) of each framework live in its sheets.
 
 Checked on 2026-12-01 with awf 0.12.0: an agent step receives the text of `SKILL.md` and the absolute path of the
-skill directory, not the files of `references/`; the agent reads them with `Read`. A pack installed under the home
-directory sits outside the project, where a sandbox hook can deny that read. `recover.sh sheets` therefore
-concatenates the sheets of the detected stacks into `.awf/status/recover/sheets.md`, inside the project, and the
-prompt names that file. The agent reads only the sheets of the detected versions.
+skill directory, without the files of `references/`; the agent reads them with `Read`. The pack sets
+`awf_version: ">=0.11.9"`; the same check runs on 0.11.9 before 0.12.0, or the floor rises. A pack installed under the
+home directory sits outside the project, where a sandbox hook can deny that read. `recover.sh sheets` therefore copies
+the sheets of the detected stacks into `.awf/status/recover/sheets.md`, inside the project, and the prompt names that
+file.
 
-### D5. Joins are tested TypeScript subcommands
+### D5. Subcommands of `recover.mts`
 
-Every join of tool outputs is a subcommand of `scripts/recover.mts`, behind a `scripts/recover.sh` wrapper without
-logic, tested like `openspec-tasks.mts`, to be ported to Go with the other scripts. No new logic in bash.
+Each join of tool outputs is a subcommand of `scripts/recover.mts`, behind a `scripts/recover.sh` wrapper that adds no
+logic, like `openspec-tasks.mts`. The shell and TypeScript scripts move to Go when the pack joins a monorepo; these
+subcommands move with them. Every subcommand writes under `.awf/status/recover/`. Exit codes follow `flow.sh`: 0 done,
+2 invalid input or missing tool, 30 a rule broken, 31 skipped (an optional input is absent).
 
-| Subcommand | Input | Output |
-|---|---|---|
-| `detect` | Lock and version files | `frameworks.json` |
-| `sheets` | `frameworks.json` | `sheets.md` |
-| `resolve` | String literals of code and configuration, the class map, the conventions of `frameworks.yaml`, an optional trace | Links string to symbol, each `static`, `runtime` or both |
-| `coupling` | `git log --name-only` | Pairs of files changed together, with counts |
-| `dead-code` | Detector output, coverage of the golden master, `resolve` output | Candidates classified: unreachable statically, never run by characterization, possible dynamic call |
-| `data` | `data` of `.awf/recover.yaml` (D6) | Structure and metadata of the whitelisted tables |
-| `stable` | Two outputs of a golden master | The fields that differ |
-| `board-check` | An Event Storming YAML | Exit 30 and the broken rules, or 0 |
+| Subcommand | Input | Output | 30 when |
+|---|---|---|---|
+| `detect` | Lock and version files | `frameworks.json` | Never |
+| `sheets` | `frameworks.json` | `sheets.md` | Never |
+| `resolve` | String literals listed by `rg --json` in code and configuration, the class map, the conventions of `frameworks.yaml`, an optional trace | `resolve.jsonl`: links string to symbol, `static`, `runtime` or both | Never |
+| `coupling` | `git log --name-only`, bounded by `coupling.since` of `.awf/recover.yaml` (default: 2 years) | `coupling.jsonl`: file pairs with counts | Never |
+| `dead-code` | Detector output, golden master coverage, `resolve.jsonl` | `dead-code.jsonl`, three classes | Never |
+| `data` | `data` of `.awf/recover.yaml` | `data.jsonl`: column names and configuration keys of whitelisted tables | The source is inside the repository tree |
+| `stable` | Two outputs of a golden master | The fields that differ | A field differs |
+| `board-check` | An Event Storming YAML | The broken rules | A rule is broken |
 
-Mikado adds `overlap` later (D9).
+`resolve` takes string literals from `rg`, a text search: a literal built at run time escapes it. A link found by
+`rg` alone stays at `medium` confidence at most; the trace confirms or rules it out.
 
-### D6. Data stored in the database
+Tests, in `scripts/recover.test.mts`: a stack of three levels; a version outside every group; two stacks in two
+directories; an `extends` override; `resolve` with and without a trace; `dead-code` with each class; `data` on a dump
+holding a table outside the whitelist, whose rows never reach the output; `stable` with and without a difference;
+`board-check` at each limit.
+
+### D6. Project settings and data stored in the database
 
 Part of the composition lives in the database: extended entity configuration in Oro, families and attributes in
-Akeneo, EAV attributes in Magento. A project declares an optional source in `.awf/recover.yaml`:
+Akeneo, EAV attributes in Magento. Your project declares its settings in `.awf/recover.yaml`, every key optional:
 
 ```yaml
 data:
-  kind: dump        # dump, database or fixtures
-  path: var/dump.sql
+  kind: dump          # dump, database or fixtures
+  path: /srv/dumps/shop.sql
   # for a database: dsn_env: RECOVER_DSN (the name of an environment variable that holds the DSN)
+reset: bin/reset-test-data.sh   # run before each golden master capture
+start: docker compose up -d app # starts the application for HTTP use cases
+coupling:
+  since: 2 years
+tools:
+  symfony:
+    entry_points: docker compose exec app php bin/console debug:router --format=json
 ```
 
-- Only the tables of the whitelist in `frameworks.yaml` are read. No customer row enters a finding.
-- A dump is read as text: `recover.sh data` extracts the statements of whitelisted tables without loading the dump into
-  a server. Nothing from the dump is copied under `.awf/status/` or into a commit, apart from structure findings.
-- A staging database receives only `SELECT` on whitelisted tables. The pack cannot enforce read-only access: the
-  documentation requires a read-only account, and the report repeats it.
-- Tables that hold secrets, such as `core_config_data` in Magento, stay outside the whitelist; when a section is needed,
-  only configuration paths are read, without their values.
-- Without a `data` source, each element stored in the database becomes a named hot spot.
+- `recover.sh data` reads only the tables of the whitelist in `frameworks.yaml`, and writes only column names and
+  configuration keys, without values. No customer row enters a finding.
+- `recover.sh data` reads a dump as text, without loading it into a server, and exits 30 when the dump sits inside the
+  repository tree. No agent step receives the path of the dump. Whether awf can also deny that path to the `Read` tool
+  of an agent is an open question (6).
+- On a staging database, `recover.sh data` runs only `SELECT` on whitelisted tables. The pack cannot enforce
+  read-only access: the documentation requires a read-only account, and `discover.json` repeats it.
+- Tables that hold secrets, such as `core_config_data` in Magento, stay outside the whitelist. When a section is
+  needed, `recover.sh data` reads only its configuration paths.
+- Without a `data` source, each element stored in the database becomes an open point.
+- `characterize` stops with code 2 when a use case writes and `reset` is missing: two captures of a use case that
+  writes read different states.
 
 ### D7. Findings
 
-Each step writes `.awf/status/recover/<step>.jsonl`, one finding per line: `id`, `kind`, `file`, `line`, `source`
-(the tool, or `agent`), `confidence`, `justification`. Confidence is `high` when a tool proves the finding statically
-and the golden master trace confirms it, `medium` when one tooled source supports it, `low` when only an agent
-inference supports it. A string accessor found by text search says so in its justification. A `low` finding never
-becomes a requirement: it becomes an open question in the `design.md` of the change.
+Each step writes `.awf/status/recover/<step>.jsonl`, one finding per line, and `discover.json` sums them up per step
+(ran, skipped with its reason, count per confidence):
+
+```json
+{"id": "W-12", "kind": "write", "file": "app/code/Shop/Helper/Order.php", "line": 88,
+ "source": "rg", "confidence": "medium", "justification": "setData('status') found by text search"}
+```
+
+| Confidence | Condition |
+|---|---|
+| `high` | Two independent tool sources, the trace counting as one |
+| `medium` | One tool source |
+| `low` | An agent inference only |
+
+A `low` finding never becomes a requirement: it becomes an open question in the `design.md` of the change. A
+requirement whose scenarios come from code reading, without a golden master, is listed there too.
 
 ### D8. Optional Event Storming board
 
-`flow-recover` can write an Event Storming board in a YAML format, version 1: `version`, `project`, `revision`,
-`lanes[id, name]`, `cards[id, kind, text, column, lane]`, kinds `domain-event`, `command`, `actor`, `policy`,
-`read-model`, `external-system`, `aggregate`, `hot-spot`. `recover.sh board-check` enforces the rules of the board:
-patterns of `project` and ids, text 1 to 100 characters after trim, lane name 1 to 60, column 0 to 499, lane empty or
-known, at most 200 cards and 20 lanes, and the order of lanes and cards. No board tool imports this file yet; it serves as
-context for the agents.
+`flow-recover step=discover` can write an Event Storming board in a YAML format, version 1: `version`, `project`,
+`revision`, `lanes[id, name]`, `cards[id, kind, text, column, lane]`, kinds `domain-event`, `command`, `actor`,
+`policy`, `read-model`, `external-system`, `aggregate`, `hot-spot`. `recover.sh board-check` checks the limits and the
+order that the skill lists. No board tool imports this file yet; it serves as context for the agents.
 
-### D9. Later: Mikado
-
-A separate change after this one. The Mikado graph becomes the order of the tasks of `tasks.md`, leaves first, which
-the pack already runs. Exploration runs in a throwaway worktree; a command step undoes each attempt
-(`git reset --hard`, `git clean -fd`); `max_iterations` and `timeout` bound depth and duration; the explorer has
-neither `git commit` nor `git push` in its allowed tools, and the pre-push hook of the pack is a second barrier. The
-first node of a poorly covered area calls `characterize`. `recover.sh overlap` serializes leaves that touch the same
-files. `mikado-or-debug`, called from `apply-task`, comes last.
-
-### D10. Skills
+### D9. Skills
 
 - `legacy-discovery`: the method of D1 to D7, how to read each tool output, the confidence rules, the sheets.
-- `legacy-refactoring`: golden master and characterization before any extraction, rename or move; seams (Feathers);
-  the catalogue extract, rename, simplify, move, abstract; strangler fig with an anti-corruption layer per context;
-  branch by abstraction; hot spots (change frequency times complexity); subdomain classification and the context map.
+- `legacy-refactoring`: golden master and characterization before any extraction, rename or move; seams; the
+  catalogue extract, rename, simplify, move, abstract; strangler fig with an anti-corruption layer per context; branch
+  by abstraction; hot spots; subdomain classification and the context map.
 
-Both are written for this pack, without text from skill collections whose licence is unknown. The Oro sheets reuse
-my own notes on OroCommerce 5.0 to 7.0, with each version bound checked in the official documentation.
+Both are written for this pack, without text from skill collections whose licence is unknown. The Oro sheets reuse my
+own notes on OroCommerce 5.0 to 7.0, with each version bound checked in the official documentation. Until 0.14.0, you
+use them in an interactive session, such as `/flow:explore`.
 
 ## Releases
 
-| Version | Content |
-|---|---|
-| 0.12.0 | Both skills; `common.md` sheets, plain PHP and the generic path, Magento 1, Magento 2, Symfony 5+, the Oro family; `frameworks.yaml` |
-| 0.13.0 | `characterize` and `/flow:characterize`; `recover.mts` with `detect` and `stable` |
-| 0.14.0 | `flow-recover` and `/flow:recover`; `recover.mts` with `sheets`, `resolve`, `coupling`, `dead-code`, `data`, `board-check` |
-| Later | Laravel, WordPress, Express, NestJS, Akeneo sheets, in small releases; Mikado |
+| Pack version | Content | New files |
+|---|---|---|
+| 0.12.0 | Skills (D9); sheets: `common.md`, plain PHP, generic path, Magento 1, Magento 2, Symfony 5+, the Oro family; `frameworks.yaml` (D3, D4) | `skills/legacy-discovery/`, `skills/legacy-refactoring/` |
+| 0.13.0 | `characterize` (D1, D6), standalone: its inputs are a use case name, its entry point and its files; `recover.mts` with `detect`, `stable` | `workflows/characterize.yaml`, `scripts/recover.mts`, `scripts/recover.sh`, `claude-plugin/commands/characterize.md` |
+| 0.14.0 | `flow-recover` (D1, D2, D5 to D8); the rest of `recover.mts` | `workflows/flow-recover.yaml`, `claude-plugin/commands/recover.md` |
+| Later | Laravel, WordPress, Express, NestJS, Akeneo sheets, one small release each | Sheets |
 
-Each release bumps `manifest.yaml`, `PACK_VERSION` in `claude-plugin/scripts/setup.sh` and `plugin.json` together.
+Each release bumps `version` in `manifest.yaml` and `PACK_VERSION` in `claude-plugin/scripts/setup.sh`, and adds its
+workflows to `workflows:` in the manifest. A release that adds a plugin command also bumps the plugin version in
+`plugin.json` and the command list checked by `scripts/claude-plugin.test.mts`.
 
 ## Risks and open questions
 
-1. Tower (awf) in a pod is not documented, and graft 0.1.3 offers neither a call graph nor dead code detection.
-   Nothing depends on them; if one runs in the pod, it becomes one more tool command in `frameworks.yaml`.
+1. Tower (the MCP server of awf) is not documented in a pod, and graft 0.1.3 (a code index over MCP) offers neither a
+   call graph nor dead code detection. Nothing depends on them; one that runs in the pod becomes a command in
+   `.awf/recover.yaml`.
 2. An Xdebug trace slows the golden master. The trace is optional; without it, `resolve` links stay `static`.
-3. shipmonk/dead-code-detector is a PHPStan extension: the project needs PHPStan. Without a detector, the dead code step
-   reports that it did not run.
-4. The whitelist of tables per framework version must be checked against the schema of each version; a missing table
-   becomes a hot spot.
+3. shipmonk/dead-code-detector is a PHPStan extension, so the project needs PHPStan. Without a detector, `dead-code`
+   exits 31 and `discover.json` names the missing tool.
+4. The whitelist of each framework version must match its schema; a missing table becomes an open point.
 5. A project too large for one run: `flow-recover` takes an optional directory input to recover one area at a time.
-6. Golden masters of HTTP use cases need the application running. The project declares how to start it (command
-   contract); in a pod, the services available are those of the run.
+6. Whether awf passes a deny rule for a path to the `Read` tool of an agent step. Without it, the dump stays outside
+   the tree and outside every prompt.
+7. Agent decisions (groupings, partitions) vary from one run to the next. Storing them per commit under
+   `.awf/status/recover/` and reusing them on a re-run is possible; it is left out until a re-run shows the need.
