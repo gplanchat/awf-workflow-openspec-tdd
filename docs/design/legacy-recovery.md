@@ -290,5 +290,10 @@ workflows to `workflows:` in the manifest. A release that adds a plugin command 
 5. A project too large for one run: `flow-recover` takes an optional directory input to recover one area at a time.
 6. Whether awf passes a deny rule for a path to the `Read` tool of an agent step. Without it, the dump stays outside
    the tree and outside every prompt.
-7. Agent decisions (groupings, partitions) vary from one run to the next. Storing them per commit under
+7. `git grep -P` in the runner image: its Debian git depends on libpcre2, but the command has not run in the image
+   itself. To check before 0.14.0.
+8. Framework tools (n98-magerun, n98-magerun2, the PHP of the project, the Magento 1 dump script) are dependencies
+   of the project, present in its own runner image or on its machine. A missing tool makes its step exit 31, and
+   `discover.json` names it.
+9. Agent decisions (groupings, partitions) vary from one run to the next. Storing them per commit under
    `.awf/status/recover/` and reusing them on a re-run is possible; it is left out until a re-run shows the need.
