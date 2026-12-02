@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks and installs what the /flow:* commands need: awf, the openspec-tdd pack, the EGM plugin (flow-review), and zpm
+# Checks and installs what the /flow:* commands need: a git repository, awf, the openspec-tdd pack, the EGM plugin (flow-review), and zpm
 # when the language registry records pass proofs (a non-empty `proofs` list in .awf/languages.yaml).
 #
 #   setup.sh check           one line per missing item, with the command that fixes it; exit code 1 when one is missing
@@ -11,14 +11,15 @@
 set -euo pipefail
 
 PACK_REPO=gplanchat/awf-workflow-openspec-tdd
-PACK_VERSION=0.12.0 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
+PACK_VERSION=0.12.1 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
 AWF_VERSION=0.11.9 # the awf_version floor of manifest.yaml
 ZPM_VERSION=0.4.4  # the zpm version that tdd-gate.sh reads proofs with
 BIN_DIR=${FLOW_BIN_DIR:-$HOME/.local/bin}
 # ponytail: unquoted, so that the allowed-tools pattern of /flow:setup matches; a plugin root with a space breaks it.
 SELF="bash ${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/scripts/setup.sh"
 # The main worktree: change worktrees link its .awf/workflow-packs (scripts/commands.sh), and the zpm base lives there.
-ROOT=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+# Outside a git repository git exits with 128, and pipefail would stop the script: check() reports it instead.
+ROOT=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true)
 ROOT=${ROOT:-$PWD}
 
 # True when version $1 is lower than version $2.
@@ -26,6 +27,9 @@ older() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1) 
 
 check() {
   local missing=() version
+  # The /flow:* commands branch their worktrees from main (scripts/flow.sh), so main needs a first commit.
+  git rev-parse --git-dir >/dev/null 2>&1 ||
+    missing+=("the folder is not a git repository, which the /flow:* commands need for their branches and worktrees. Fix: git init -b main && git commit --allow-empty -m 'Start the repository'")
   if ! command -v awf >/dev/null 2>&1; then
     missing+=("awf is not installed. Fix: $SELF install awf")
   else

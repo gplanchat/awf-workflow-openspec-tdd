@@ -85,7 +85,7 @@ test('setup.sh pins the pack version of manifest.yaml, its awf floor and the zpm
   assert.match(readFileSync(join(ROOT, 'scripts', 'tdd-gate.sh'), 'utf8'), new RegExp(`zpm is version ${pinned('ZPM_VERSION')!.replaceAll('.', '\\.')}`));
 });
 
-type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; openspec?: boolean; proofs?: string; egm?: boolean };
+type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; openspec?: boolean; proofs?: string; egm?: boolean; git?: boolean };
 
 /** Runs setup.sh in a fresh repository whose PATH holds fake awf and zpm commands reporting the given versions. */
 function setup(mode: string, fake: Fake) {
@@ -96,7 +96,7 @@ function setup(mode: string, fake: Fake) {
     writeFileSync(join(bin, 'awf'), `#!/bin/sh\ncase "$1" in --version) echo "awf version ${fake.awf}";; workflow) echo "NAME VERSION"; ${fake.pack ? `echo "openspec-tdd  ${fake.pack}  yes  x"` : ':'};; esac\n`, { mode: 0o755 });
   }
   if (fake.zpm) writeFileSync(join(bin, 'zpm'), `#!/bin/sh\n# zpm writes its version on stderr.\necho "zpm ${fake.zpm}" >&2\n`, { mode: 0o755 });
-  spawnSync('git', ['init', '-q', dir]);
+  if (fake.git ?? true) spawnSync('git', ['init', '-q', dir]);
   if (fake.awfDir ?? true) mkdirSync(join(dir, '.awf'));
   if (fake.proofs !== undefined) writeFileSync(join(dir, '.awf', 'languages.yaml'), `php:\n  proofs: ${fake.proofs}\n`);
   if (fake.openspec ?? true) mkdirSync(join(dir, 'openspec'));
@@ -120,6 +120,7 @@ test('setup.sh check lists each missing item with the command that fixes it', ()
   const cases: [Fake, RegExp][] = [
     [{}, /awf is not installed\. Fix: bash \S+\/scripts\/setup\.sh install awf$/m],
     [{ ...ready, awf: '0.11.8' }, /awf 0\.11\.8 is older than .* Fix: awf upgrade$/m],
+    [{ ...ready, git: false }, /not a git repository.* Fix: git init -b main && git commit --allow-empty -m 'Start the repository'$/m],
     [{ ...ready, awfDir: false }, /no \.awf\/ folder.* Fix: awf init$/m],
     [{ awf: ready.awf }, /pack is not installed\. Fix: awf workflow install gplanchat\/awf-workflow-openspec-tdd@\S+$/m],
     [{ ...ready, pack: '0.1.1' }, /pack is 0\.1\.1, .* Fix: awf workflow install \S+ --force$/m],

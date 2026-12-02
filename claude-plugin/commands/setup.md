@@ -3,7 +3,7 @@ description: Install what the /flow:* commands need (awf, the openspec-tdd pack,
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/setup.sh report)
 ---
 
-Install what the /flow:* commands need: awf in the version the pack requires, the `.awf/` folder of the project, the
+Install what the /flow:* commands need: a git repository, awf in the version the pack requires, the `.awf/` folder of the project, the
 openspec-tdd pack in the version the plugin calls, and zpm when `.awf/languages.yaml` lists pass proofs (a non-empty
 `proofs` key).
 
