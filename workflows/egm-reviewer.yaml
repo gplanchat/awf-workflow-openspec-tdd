@@ -1,0 +1,57 @@
+name: egm-reviewer
+version: "1.0.0"
+description: >-
+  One EGM reviewer of flow-review: the brief of the reviewer (egm-review.sh brief), a fresh agent with read-only tools,
+  then egm-review.sh save, which writes .awf/status/egm/<reviewer>.json, or .awf/status/egm/<reviewer>.err when the
+  agent failed or gave no findings object. flow-review runs the seven reviewers at the same time and its report step
+  checks that each one wrote its .json: a best_effort parallel state of awf never fails, even when a branch does.
+
+inputs:
+  - name: change
+    type: string
+    required: true
+  - name: reviewer
+    type: string
+    required: true
+    description: zoom-out, comprehension, design, structural, style, implementation-readiness or codebase-details.
+  - name: agent
+    type: string
+    default: claude
+
+states:
+  initial: brief
+
+  brief:
+    type: step
+    command: bash {{.awf.scripts_dir}}/egm-review.sh brief {{.inputs.change}} {{.inputs.reviewer}}
+    on_success: reviewer
+    on_failure: {message: "The brief of the EGM reviewer {{.inputs.reviewer}} failed: {{.states.brief.Stderr}}", status: 30}
+
+  reviewer:
+    type: agent
+    skills:
+      - path: ../skills/egm-reviewer
+    provider: "{{.inputs.agent}}"
+    prompt_file: "{{.awf.prompts_dir}}/egm-review.md"
+    # No output_format: json: it fails the step, with no message, on an answer with text around the JSON object.
+    # save extracts the object, and on a failure writes the status and stderr to .awf/status/egm/<reviewer>.err.
+    options:
+      allowed_tools: "Read,Grep,Glob"
+    timeout: 1800
+    continue_on_error: true
+    on_success: save
+
+  save:
+    type: step
+    command: |
+      bash {{.awf.scripts_dir}}/egm-review.sh save {{.inputs.reviewer}} '{{.states.reviewer.Status}}' '{{.states.reviewer.ExitCode}}' <<'AWF_EGM_END' 3<<'AWF_EGM_STDERR'
+      {{.states.reviewer.Output}}
+      AWF_EGM_END
+      {{.states.reviewer.Stderr}}
+      AWF_EGM_STDERR
+    on_success: done
+    on_failure: {message: "{{.states.save.Stderr}}", status: 30}
+
+  done:
+    type: terminal
+    status: success

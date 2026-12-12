@@ -13,7 +13,7 @@
 #   egm-review.sh save <reviewer>           reads the reviewer's JSON on stdin into .awf/status/egm/<reviewer>.json;
 #                                           exit 30 when it is not {"findings":[{severity,scope,finding,recommendation}]}
 #   egm-review.sh report <change> <run>     writes .awf/status/egm/review.md and .awf/status/flow-review.json;
-#                                           exit 0 without a Blocker, 10 with one
+#                                           exit 0 without a Blocker, 10 with one, 30 when a reviewer has no .json
 #   egm-review.sh ask <change> <run>        files the question about the Blockers through the ask operation of the
 #                                           command contract (commands.sh ask)
 #   egm-review.sh decided <change> <run> <decision>
@@ -217,8 +217,21 @@ write_status() { # write_status <change> <run> <status>
 }
 
 op_report() {
-  local change=${1:-} run=${2:-} reviewer severity
+  local change=${1:-} run=${2:-} reviewer severity missing=()
   check_change "$change"
+  # The reviewers run in a best_effort parallel state, which never fails in awf: a reviewer without its .json
+  # failed, and a report without it would read as a clean review.
+  for reviewer in $(jq -r '.[]' <<<"$REVIEWERS"); do
+    [[ -f $status_dir/$reviewer.json ]] && continue
+    if [[ -f $status_dir/$reviewer.err ]]; then
+      missing+=("- $reviewer: see $status_dir/$reviewer.err")
+    else
+      missing+=("- $reviewer: no $status_dir/$reviewer.err, so its brief failed: see the run output")
+    fi
+  done
+  ((${#missing[@]} == 0)) ||
+    die 30 "${#missing[@]} EGM reviewer(s) gave no findings, so the review is incomplete and no report is written:" "${missing[@]}" \
+      "Fix the cause given there, then run flow-review again."
   {
     printf '# EGM review of %s\n\nBlockers: %s, Majors: %s, Nits: %s.\n' "$change" "$(count Blocker)" "$(count Major)" "$(count Nit)"
     for severity in Blocker Major Nit; do

@@ -204,7 +204,7 @@ awf init    # once per project: creates .awf/, which awf workflow install requir
 awf workflow install gplanchat/awf-workflow-openspec-tdd
 ```
 
-Add `--global` to install it for every project, or `@0.12.1` to pin a version. Then check the installation:
+Add `--global` to install it for every project, or `@0.13.0` to pin a version. Then check the installation:
 
 ```bash
 awf workflow info openspec-tdd
@@ -230,7 +230,10 @@ The operations of the command contract and their git defaults are listed at the 
 
 ### Generate the configuration with an agent
 
-To write both files for an existing project, run this prompt in your agent from the root of the repository. It asks
+In Claude Code, `/flow:setup` proposes `.awf/languages.yaml` when the project has none: it reads the test tools
+already in place, shows the registry it drafts, and writes it once you approve it.
+
+With another agent, or to write both files for an existing project, run this prompt in your agent from the root of the repository. It asks
 the agent to derive the commands from your project's own files and to ask you about anything it cannot find there.
 
 ```text
@@ -320,7 +323,8 @@ bash <pack>/scripts/commands.sh merge <change>
 
 `flow-review` reviews a drafted change with the [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model)
 (EGM): seven reviewers of the EGM plugin (zoom-out, comprehension, design, structural, style, implementation readiness,
-codebase details) each run as a fresh agent with read-only tools and no earlier context. `proposal.md`, `design.md`
+codebase details) each run as a fresh agent with read-only tools and no earlier context, all seven at the same time
+(the `egm-reviewer` workflow runs one of them). `proposal.md`, `design.md`
 and `specs/` form the feature part, `tasks.md` the implementation plan. Run it where the change is drafted:
 
 ```bash
@@ -449,11 +453,13 @@ decision or asked for a revision.
 ```
 
 The commands run `awf run openspec-tdd/<workflow>`. At the start of a session in a repository that holds an
-`openspec/` folder, the plugin checks that awf is 0.11.9 or later, that the project has an `.awf/` folder and that the
-pack is installed. When `.awf/languages.yaml` lists pass proofs (a non-empty `proofs` key), it also checks for zpm 0.4.4.
+`openspec/` folder, the plugin checks that awf is 0.11.9 or later, that the project has an `.awf/` folder, that the
+pack is installed and that `.awf/languages.yaml` exists. When `.awf/languages.yaml` lists pass proofs (a non-empty `proofs` key), it also checks for zpm 0.4.4.
 If an item is missing, Claude Code shows a message. Run `/flow:setup` to install what is missing: it shows each command
 (`awf upgrade`, `awf init`, `awf workflow install`, `zpm upgrade`, or a download of the awf or zpm release into
-`~/.local/bin` after checking its SHA-256) and runs it once you approve it.
+`~/.local/bin` after checking its SHA-256) and runs it once you approve it. Without a language registry, it reads the
+test tools of the project (composer.json, package.json, go.mod, Cargo.toml, CI configuration and so on), proposes
+`.awf/languages.yaml` from the pack's examples, and writes it once you approve it.
 
 ## Add a language
 

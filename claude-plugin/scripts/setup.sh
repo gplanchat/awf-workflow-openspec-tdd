@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Checks and installs what the /flow:* commands need: a git repository, awf, the openspec-tdd pack, the EGM plugin (flow-review), and zpm
-# when the language registry records pass proofs (a non-empty `proofs` list in .awf/languages.yaml).
+# Checks and installs what the /flow:* commands need: a git repository, awf, the openspec-tdd pack, the language registry
+# .awf/languages.yaml, the EGM plugin (flow-review), and zpm when the language registry records pass proofs (a non-empty
+# `proofs` list in .awf/languages.yaml).
 #
-#   setup.sh check           one line per missing item, with the command that fixes it; exit code 1 when one is missing
+#   setup.sh check           one line per missing item, ending with `Fix: <command>` that fixes it, or with
+#                            `Propose: languages` for the registry, which /flow:setup drafts with the user; exit code 1
+#                            when one is missing
 #   setup.sh report          the same list for /flow:setup, after the command that runs it again; always exit code 0
 #   setup.sh hook            SessionStart hook: the same check as JSON; prints nothing outside an OpenSpec project
 #                            (no openspec/ folder at the root of the repository) or when nothing is missing
@@ -11,7 +14,7 @@
 set -euo pipefail
 
 PACK_REPO=gplanchat/awf-workflow-openspec-tdd
-PACK_VERSION=0.12.1 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
+PACK_VERSION=0.13.0 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
 AWF_VERSION=0.11.9 # the awf_version floor of manifest.yaml
 ZPM_VERSION=0.4.4  # the zpm version that tdd-gate.sh reads proofs with
 BIN_DIR=${FLOW_BIN_DIR:-$HOME/.local/bin}
@@ -44,6 +47,9 @@ check() {
       elif older "$version" "$PACK_VERSION"; then
         missing+=("the openspec-tdd pack is $version, older than the $PACK_VERSION that the plugin calls. Fix: awf workflow install $PACK_REPO@$PACK_VERSION --force")
       fi
+      # No shell command writes the registry: /flow:setup reads the project's test tools and proposes one (Propose:).
+      [[ -f $ROOT/.awf/languages.yaml ]] ||
+        missing+=("the project has no language registry .awf/languages.yaml, which gives the test and review commands of each language to /flow:apply. Propose: languages")
     fi
   fi
   # flow-review reads the EGM reviewer personas from EGM_ROOT, else from the plugin installed by Claude Code.

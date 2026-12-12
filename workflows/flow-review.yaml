@@ -1,15 +1,16 @@
 name: flow-review
-version: "1.2.0"
+version: "1.3.0"
 description: >-
   EGM review (Elephant-Goldfish Model) of an OpenSpec change, between flow-propose or flow-update and flow-accept. Each
   reviewer of the installed EGM plugin (zoom-out, comprehension, design, structural, style, implementation readiness,
-  codebase details) is a fresh agent with read-only tools, given the persona and document standard of EGM:
-  proposal.md, design.md and specs/ form the feature part, tasks.md the implementation plan. The findings go to
-  .awf/status/egm/review.md. Without a Blocker, the workflow succeeds. With one, the ask operation of the command
-  contract puts the question to a person and the run stops in the terminal state "waiting"; the answer resumes it:
-  awf resume <run> --from check --input egm_decision=proceed|revise|abandon. EGM root: EGM_ROOT, else the plugin
-  installed by Claude Code. Exit codes: 2 input or EGM missing, 3 waiting or a decision other than proceed, 30 a
-  reviewer that failed or gave no findings object (reason in .awf/status/egm/<reviewer>.err). Report: .awf/status/flow-review.json (change, run, commit reviewed, blockers,
+  codebase details) is a fresh agent with read-only tools, given the persona and document standard of EGM; the seven
+  run at the same time, each through egm-reviewer. proposal.md, design.md and specs/ form the feature part, tasks.md
+  the implementation plan. The findings go to .awf/status/egm/review.md. Without a Blocker, the workflow succeeds.
+  With one, the ask operation of the command contract puts the question to a person and the run stops in the terminal
+  state "waiting"; the answer resumes it: awf resume <run> --from check --input egm_decision=proceed|revise|abandon.
+  EGM root: EGM_ROOT, else the plugin installed by Claude Code. Exit codes: 2 input or EGM missing, 3 waiting or a
+  decision other than proceed, 30 a reviewer that failed or gave no findings object (reason in
+  .awf/status/egm/<reviewer>.err). Report: .awf/status/flow-review.json (change, run, commit reviewed, blockers,
   majors, nits, report, status clean|waiting|accepted|revise|abandoned). In a Susan run (NEXUS_AGENT_RUN_ID set),
   init and decided move the clone to docs/propose-<change> when it exists, and the review is recorded in the change:
   openspec/changes/<change>/egm-review.md and egm-review.json (flow-review.json plus the findings), committed alone on
@@ -48,44 +49,57 @@ states:
         goto: decided
     on_failure: {message: "The decision must be proceed, revise or abandon.", status: 2}
 
+  # The seven reviewers run at the same time: each one is an agent with read-only tools, with no local build or test.
+  # best_effort lets the others finish when one fails, and never fails itself (awf design: only states.<branch>.Status
+  # reads "failed"), so report checks that each reviewer wrote its .json and names the .err of those that did not.
   reviewers:
-    type: for_each
-    items: '["zoom-out","comprehension","design","structural","style","implementation-readiness","codebase-details"]'
-    body:
-      - brief
-      - reviewer
-      - save
-    on_complete: report
-    on_failure: {message: "An EGM reviewer failed. {{.states.brief.Stderr}}{{.states.save.Stderr}}", status: 30}
+    type: parallel
+    strategy: best_effort
+    parallel: [egm_zoom_out, egm_comprehension, egm_design, egm_structural, egm_style, egm_implementation_readiness, egm_codebase_details]
+    on_success: report
+    on_failure: report
 
-  brief:
-    type: step
-    command: bash {{.awf.scripts_dir}}/egm-review.sh brief {{.inputs.change}} {{.loop.Item}}
-    on_success: reviewers
+  egm_zoom_out:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: zoom-out, agent: "{{.inputs.agent}}"}
+    timeout: 28800
 
-  reviewer:
-    type: agent
-    skills:
-      - path: ../skills/egm-reviewer
-    provider: "{{.inputs.agent}}"
-    prompt_file: "{{.awf.prompts_dir}}/egm-review.md"
-    # No output_format: json: it fails the step, with no message, on an answer with text around the JSON object.
-    # save extracts the object, and on a failure writes the status and stderr to .awf/status/egm/<reviewer>.err.
-    options:
-      allowed_tools: "Read,Grep,Glob"
-    timeout: 1800
-    continue_on_error: true
-    on_success: reviewers
+  egm_comprehension:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: comprehension, agent: "{{.inputs.agent}}"}
+    timeout: 28800
 
-  save:
-    type: step
-    command: |
-      bash {{.awf.scripts_dir}}/egm-review.sh save {{.loop.Item}} '{{.states.reviewer.Status}}' '{{.states.reviewer.ExitCode}}' <<'AWF_EGM_END' 3<<'AWF_EGM_STDERR'
-      {{.states.reviewer.Output}}
-      AWF_EGM_END
-      {{.states.reviewer.Stderr}}
-      AWF_EGM_STDERR
-    on_success: reviewers
+  egm_design:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: design, agent: "{{.inputs.agent}}"}
+    timeout: 28800
+
+  egm_structural:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: structural, agent: "{{.inputs.agent}}"}
+    timeout: 28800
+
+  egm_style:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: style, agent: "{{.inputs.agent}}"}
+    timeout: 28800
+
+  egm_implementation_readiness:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: implementation-readiness, agent: "{{.inputs.agent}}"}
+    timeout: 28800
+
+  egm_codebase_details:
+    type: call_workflow
+    workflow: egm-reviewer
+    inputs: {change: "{{.inputs.change}}", reviewer: codebase-details, agent: "{{.inputs.agent}}"}
+    timeout: 28800
 
   report:
     type: step
@@ -95,7 +109,7 @@ states:
         goto: done
       - when: 'states.report.ExitCode == 10'
         goto: ask
-    on_failure: {message: "The EGM report cannot be written.", status: 30}
+    on_failure: {message: "{{.states.report.Stderr}}", status: 30}
 
   ask:
     type: step

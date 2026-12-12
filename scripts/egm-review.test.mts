@@ -16,6 +16,7 @@ after(() => rmSync(work, { recursive: true, force: true }));
 // A fake `claude` that logs its prompt and answers with $FAKE_FINDINGS.
 const FAKE_CLAUDE = `#!/usr/bin/env bash
 printf '%s\\n---\\n' "$*" >> "$(dirname "$0")/../claude.log"
+[[ -n \${FAKE_SLEEP:-} ]] && sleep "$FAKE_SLEEP"
 if [[ -n \${FAKE_STDERR:-} ]]; then printf '%s\\n' "$FAKE_STDERR" >&2; exit 1; fi
 if [[ -n \${FAKE_FINDINGS:-} ]]; then printf '%s\\n' "$FAKE_FINDINGS"; else echo '{"findings":[]}'; fi
 `;
@@ -25,7 +26,7 @@ const BLOCKER = '{"findings":[{"severity":"Blocker","scope":"proposal.md:1","fin
 function project(): string {
   const root = mkdtempSync(join(work, 'p-'));
   for (const dir of ['.awf/workflows', '.awf/scripts', '.awf/prompts', 'bin', 'egm/agents', 'openspec/changes/demo/specs/cap']) mkdirSync(join(root, dir), { recursive: true });
-  cpSync(join(PACK, 'workflows', 'flow-review.yaml'), join(root, '.awf', 'workflows', 'flow-review.yaml'));
+  for (const workflow of ['flow-review', 'egm-reviewer']) cpSync(join(PACK, 'workflows', `${workflow}.yaml`), join(root, '.awf', 'workflows', `${workflow}.yaml`));
   cpSync(join(PACK, 'prompts', 'egm-review.md'), join(root, '.awf', 'prompts', 'egm-review.md'));
   cpSync(join(PACK, 'skills', 'egm-reviewer'), join(root, '.awf', 'skills', 'egm-reviewer'), { recursive: true });
   for (const script of ['egm-review.sh', 'commands.sh']) cpSync(join(PACK, 'scripts', script), join(root, '.awf', 'scripts', script));
@@ -176,6 +177,27 @@ test('flow-review: seven reviewers with read-only tools, no Blocker, status clea
   assert.equal(run.prompts.match(/The Output Format of the persona does not apply/g)?.length, 7);
   assert.equal(run.report?.commit, '', 'outside a git repository, no commit is recorded');
   assert.deepEqual({ status: run.report?.status, blockers: run.report?.blockers }, { status: 'clean', blockers: 0 });
+});
+
+test('flow-review: the seven reviewers run at the same time', { skip: !available }, () => {
+  const start = Date.now();
+  const run = awf(project(), ['run', 'flow-review', '--input', 'change=demo'], { FAKE_SLEEP: '2' });
+
+  assert.equal(run.status, 0, run.output);
+  assert.ok(Date.now() - start < 10_000, `seven reviewers of 2 s each took ${Date.now() - start} ms`);
+});
+
+test('report fails with code 30, and writes no report, when a reviewer left no .json', () => {
+  const root = project();
+  assert.equal(script(root, 'init', 'demo').status, 0);
+  for (const reviewer of ['zoom-out', 'comprehension', 'design', 'structural', 'style', 'implementation-readiness']) {
+    assert.equal(spawnSync('bash', [SCRIPT, 'save', reviewer], { cwd: root, encoding: 'utf8', input: '{"findings":[]}', env: env(root) }).status, 0);
+  }
+  const report = script(root, 'report', 'demo', 'run-1');
+
+  assert.equal(report.status, 30);
+  assert.match(report.stderr, /1 EGM reviewer\(s\) gave no findings.*\n- codebase-details: no \.awf\/status\/egm\/codebase-details\.err/);
+  assert.equal(existsSync(join(root, '.awf/status/flow-review.json')), false);
 });
 
 test('flow-review: a Blocker stops the run in "waiting" with the question, and the answer resumes it from check', { skip: !available }, () => {

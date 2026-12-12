@@ -26,7 +26,11 @@ the conversation, fresh reviewers challenge the idea, and the agreed direction g
 4. Read `<EGM>/skills/egm-brainstorm/SKILL.md` and follow it, with these differences:
    - write the brief to `.awf/briefs/<change>.md`, not to `concepts_brief.md`;
    - read the specs with `openspec list` and `openspec show` when the idea touches an existing capability;
-   - write nothing under `openspec/`, and no code.
+   - write nothing under `openspec/`, and no code;
+   - in Step 2, launch the six Goldfish reviewers yourself, without `egm-synthesizer`: one `Agent` call per lens
+     (`egm-design`, `egm-codebase-details`, `egm-zoom-out`, `egm-comprehension`, `egm-implementation-readiness`,
+     `egm-structural`), all six in the same message so that they run at the same time. They only read files and run
+     no build or test, so no limit applies to their number. Then deduplicate their findings yourself.
 
 5. Check that nothing changed under `openspec/`:
 
