@@ -231,7 +231,10 @@ The operations of the command contract and their git defaults are listed at the 
 ### Generate the configuration with an agent
 
 In Claude Code, `/flow:setup` proposes `.awf/languages.yaml` when the project has none: it reads the test tools
-already in place, shows the registry it drafts, and writes it once you approve it.
+already in place, shows the registry it drafts, and writes it once you approve it. For PHP, TypeScript, Go and Rust,
+the entry has every level of the pack's example (unit, functional and integration tests, each review tool, mutation
+testing where the example has it); a tool the project lacks is listed with its install command, which runs once you
+approve it.
 
 With another agent, or to write both files for an existing project, run this prompt in your agent from the root of the repository. It asks
 the agent to derive the commands from your project's own files and to ask you about anything it cannot find there.

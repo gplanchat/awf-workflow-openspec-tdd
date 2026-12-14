@@ -29,15 +29,45 @@ The check of the current repository:
      CI configuration, compose files, wrapper scripts): test runner and its configuration (phpunit.xml,
      vitest.config.*, jest.config.*), a command that runs only the given test files with a JUnit report, static
      analysis, linters, mutation testing, architecture checks.
-   - Propose one entry per language: workflow, dir, tests and mutation patterns, levels when the tests are split by
-     level, test, red, report, strip, checks, review_steps, last, merge_checks, and the keywords that classify tasks.
-     Use only commands that exist in the repository; leave out a key whose tool the project does not have. Derive the
-     keywords from stable parts of the project (directory names, layers, frameworks, tools), not from the names of
-     today's classes or business terms. Show the proposal as YAML, then list the tools found, the keys left out and
-     why, and the language keys whose `workflow` has no `tdd-slice-*` workflow in the pack.
+   - Propose one entry per language: workflow, dir, tests and mutation patterns, levels, test, red, report, strip,
+     checks, review_steps, last, merge_checks, and the keywords that classify tasks. Derive the keywords from stable
+     parts of the project (directory names, layers, frameworks, tools), not from the names of today's classes or
+     business terms.
+   - For PHP, TypeScript, Go and Rust, the entry has every level of the example of that language, whatever the
+     project has today:
+     - the three test levels, unit, functional and integration: the `levels` table of the PHP, TypeScript and Go
+       examples, and for Rust the keys `rust-unit`, `rust` and `rust-integration` of `languages-rust.yaml`. Fit the
+       patterns to the project's test layout; when its tests are not split by level, take the convention of the
+       example and make the unit pattern also match the existing test files, as the Go example does;
+     - every tool of the example's `review_steps`, with `mutation` and `mutation_cmd` when the example has them:
+       PHP phpstan, psalm, deptrac, phpunit, infection; TypeScript tsc, eslint, depcruise, vitest, stryker; Go govet,
+       gotest, gointegration; Rust fmt, clippy, unit, functional, integration;
+     - its `merge_checks`.
+     Use the project's own command for a tool it already has. For a tool or a level it does not have, keep the level
+     with the example's command fitted to the project's paths, and mark it in the list below.
+     For another language, use only the commands that exist in the repository and leave out a key whose tool the
+     project does not have.
+   - Show the proposal as YAML, then list: the tools found; each level whose tool is missing, with what the project
+     needs for it (the install command of the dev dependency, the configuration file, the test folder or naming of
+     the level); the keys left out and why; and the language keys whose `workflow` has no `tdd-slice-*` workflow in
+     the pack. A level whose tool is missing fails its review until the tool is installed: say so.
    - When the repository has no test tool at all, say so and ask which language and test runner to set up; do not
      invent commands.
-   - Ask the user to approve or amend the proposal. Write `.awf/languages.yaml` only after the approval.
+   - Ask the user to approve or amend the proposal. Write `.awf/languages.yaml` only after the approval. Then offer
+     the install commands of the missing tools, one at a time: each runs only once the user approves it.
+   - Run each command of the registry once, from the root of the repository: `test`, `red`, every command of
+     `checks` and of `merge_checks` (the same command once), and `mutation_cmd`. Replace the marks first: `{files}`
+     with one existing test file of the language, `{report}` with the value of `report`, `{sources}` with one
+     production file that a `mutation` pattern matches, `{cpus}` with 1, `{mem_wrap}` with nothing, `{root}` with
+     the root, `{scripts}` with `.awf/scripts` and `{pack_scripts}` with `.awf/workflow-packs/openspec-tdd/scripts`;
+     a check whose value is another key (`'{mutation}'`) runs that key's command. Stop a command after 10 minutes.
+     Report a table: language, level, command, passes or fails, and for a failure its cause read from the output and
+     what the project needs (a dev dependency, a configuration file, a type package). `red` passes when it exits with
+     0 and writes the JUnit report named by `report`. Do not fix the project yourself: offer the install
+     commands of the table, each after the user approves it, then run the failing commands again. Offer commands that
+     need no terminal (`npx depcruise --init oneshot`, not an interactive wizard such as `npm init @eslint/config`);
+     when only an interactive one exists, give it to the user to run as `! <command>`. Pin a dev dependency to the
+     major version that the installed tool accepts (`@eslint/js@^9` beside eslint 9) when npm reports ERESOLVE.
 
 4. Run the command of the first line of the check (`Check again with: ...`). If it lists new `Fix:` lines (a registry
    with `proofs` needs zpm), go back to step 2 for those lines; otherwise give its result. If `awf` or `zpm` was
@@ -45,5 +75,6 @@ The check of the current repository:
 
 **Guardrails**
 - Run only the check and the `Fix:` commands it prints, unchanged.
-- Do not install anything the check does not list. The only file you write is `.awf/languages.yaml`, after the user
-  approves it; do not run the commands you propose, and do not edit any other file.
+- Do not install anything the check does not list, except the missing tools of step 3, each after the user approves
+  its command. The only file you write yourself is `.awf/languages.yaml`, after the user approves it; run the
+  registry commands only once it is written, and do not edit any other file.
