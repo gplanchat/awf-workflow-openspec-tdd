@@ -54,7 +54,11 @@ The check of the current repository:
    - When the repository has no test tool at all, say so and ask which language and test runner to set up; do not
      invent commands.
    - Ask the user to approve or amend the proposal. Write `.awf/languages.yaml` only after the approval. Then offer
-     the install commands of the missing tools, one at a time: each runs only once the user approves it.
+     the install commands of the missing tools, one at a time: each runs only once the user approves it. Judge an
+     install by its exit code, never by the end of its output (do not pipe it into `tail` or `grep`), then check
+     that the tool's binary exists (`vendor/bin/phpstan`, `node_modules/.bin/stryker`). When it fails, quote its
+     error: a package manager that cannot authenticate (composer: "Could not authenticate against github.com") needs
+     a credential that the user fixes, outside the project.
    - Run each command of the registry once, from the root of the repository: `test`, `red`, every command of
      `checks` and of `merge_checks` (the same command once), and `mutation_cmd`. Replace the marks first: `{files}`
      with one existing test file of the language, `{report}` with the value of `report`, `{sources}` with one
@@ -63,7 +67,9 @@ The check of the current repository:
      a check whose value is another key (`'{mutation}'`) runs that key's command. Stop a command after 10 minutes.
      Report a table: language, level, command, passes or fails, and for a failure its cause read from the output and
      what the project needs (a dev dependency, a configuration file, a type package). `red` passes when it exits with
-     0 and writes the JUnit report named by `report`. Do not fix the project yourself: offer the install
+     0 and writes the JUnit report named by `report`. A test command fails when it runs no test, even with exit
+     code 0: PHPUnit prints "No tests executed!" for a `--testsuite` that `phpunit.xml.dist` does not declare, and
+     the project then needs that suite. Do not fix the project yourself: offer the install
      commands of the table, each after the user approves it, then run the failing commands again. Offer commands that
      need no terminal (`npx depcruise --init oneshot`, not an interactive wizard such as `npm init @eslint/config`);
      when only an interactive one exists, give it to the user to run as `! <command>`. Pin a dev dependency to the
