@@ -1,7 +1,7 @@
 ---
 description: Propose an OpenSpec change through the flow-propose workflow (worktree, drafting agent, gates, commit)
 argument-hint: <change> [description]
-allowed-tools: Bash(awf run openspec-tdd/flow-propose:*), Bash(cat:*), Bash(ls:*), Bash(awf run openspec-tdd/flow-review:*), Bash(AWF_WORKFLOWS_PATH=* awf resume:*), Read
+allowed-tools: Bash(awf run openspec-tdd/flow-propose:*), Bash(cat:*), Bash(ls:*), Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Read
 ---
 
 Propose a new OpenSpec change: `flow-propose` creates the worktree, runs the drafting agent, passes the gates (scope, strict validation, deltas, Definition of Done, manual tasks) and commits. The EGM review of the change follows.

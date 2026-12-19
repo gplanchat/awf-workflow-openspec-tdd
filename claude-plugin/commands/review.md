@@ -1,7 +1,7 @@
 ---
 description: Review a drafted OpenSpec change with the EGM reviewers through the flow-review workflow, and put the Blockers to you
 argument-hint: <change>
-allowed-tools: Bash(awf run openspec-tdd/flow-review:*), Bash(AWF_WORKFLOWS_PATH=* awf resume:*), Bash(cat:*), Bash(ls:*), Read
+allowed-tools: Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Bash(cat:*), Bash(ls:*), Read
 ---
 
 Review a drafted change with the Elephant-Goldfish Model (EGM): `flow-review` gives the change to seven reviewers of

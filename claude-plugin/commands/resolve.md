@@ -1,7 +1,7 @@
 ---
 description: Work through the findings of the EGM review of a change with you, then apply the approved fixes through flow-resolve and review again
 argument-hint: <change>
-allowed-tools: Bash(awf run openspec-tdd/flow-resolve:*), Bash(awf run openspec-tdd/flow-review:*), Bash(AWF_WORKFLOWS_PATH=* awf resume:*), Bash(cat:*), Bash(ls:*), Read, Grep, Glob
+allowed-tools: Bash(awf run openspec-tdd/flow-resolve:*), Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Bash(cat:*), Bash(ls:*), Read, Grep, Glob
 ---
 
 Resolve the findings of an EGM review: for each finding, you propose a fix or contest it, the user decides, and the

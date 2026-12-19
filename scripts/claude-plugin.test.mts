@@ -85,7 +85,7 @@ test('setup.sh pins the pack version of manifest.yaml, its awf floor and the zpm
   assert.match(readFileSync(join(ROOT, 'scripts', 'tdd-gate.sh'), 'utf8'), new RegExp(`zpm is version ${pinned('ZPM_VERSION')!.replaceAll('.', '\\.')}`));
 });
 
-type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; openspec?: boolean; proofs?: string; languages?: boolean; egm?: boolean; git?: boolean };
+type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; localPack?: boolean; openspec?: boolean; proofs?: string; languages?: boolean; egm?: boolean; git?: boolean };
 
 /** Runs setup.sh in a fresh repository whose PATH holds fake awf and zpm commands reporting the given versions. */
 function setup(mode: string, fake: Fake) {
@@ -98,6 +98,7 @@ function setup(mode: string, fake: Fake) {
   if (fake.zpm) writeFileSync(join(bin, 'zpm'), `#!/bin/sh\n# zpm writes its version on stderr.\necho "zpm ${fake.zpm}" >&2\n`, { mode: 0o755 });
   if (fake.git ?? true) spawnSync('git', ['init', '-q', dir]);
   if (fake.awfDir ?? true) mkdirSync(join(dir, '.awf'));
+  if ((fake.awfDir ?? true) && fake.pack && (fake.localPack ?? true)) mkdirSync(join(dir, '.awf', 'workflow-packs', 'openspec-tdd'), { recursive: true });
   if ((fake.awfDir ?? true) && (fake.languages ?? true)) writeFileSync(join(dir, '.awf', 'languages.yaml'), `php:\n  workflow: tdd-slice-php\n${fake.proofs === undefined ? '' : `  proofs: ${fake.proofs}\n`}`);
   if (fake.openspec ?? true) mkdirSync(join(dir, 'openspec'));
   if (fake.egm ?? true) mkdirSync(join(dir, '.claude', 'plugins', 'cache', 'egm', 'egm', '0.1.0', 'agents'), { recursive: true });
@@ -123,6 +124,7 @@ test('setup.sh check lists each missing item with the command that fixes it', ()
     [{ ...ready, git: false }, /not a git repository.* Fix: git init -b main && git commit --allow-empty -m 'Start the repository'$/m],
     [{ ...ready, awfDir: false }, /no \.awf\/ folder.* Fix: awf init$/m],
     [{ awf: ready.awf }, /pack is not installed\. Fix: awf workflow install gplanchat\/awf-workflow-openspec-tdd@\S+$/m],
+    [{ ...ready, localPack: false }, /pack is installed outside the project only.* Fix: awf workflow install gplanchat\/awf-workflow-openspec-tdd@\S+$/m],
     [{ ...ready, pack: '0.1.1' }, /pack is 0\.1\.1, .* Fix: awf workflow install \S+ --force$/m],
     [{ ...ready, proofs: '[phpunit, infection]' }, /zpm is not installed.* Fix: bash \S+ install zpm$/m],
     [{ ...ready, proofs: '[phpunit]', zpm: '0.4.3' }, /zpm 0\.4\.3 is older .* Fix: zpm upgrade$/m],

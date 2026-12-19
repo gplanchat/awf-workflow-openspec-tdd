@@ -1,7 +1,7 @@
 ---
 description: Revise an existing OpenSpec change through the flow-update workflow
 argument-hint: <change> [description]
-allowed-tools: Bash(awf run openspec-tdd/flow-update:*), Bash(cat:*), Bash(ls:*), Bash(awf run openspec-tdd/flow-review:*), Bash(AWF_WORKFLOWS_PATH=* awf resume:*), Read
+allowed-tools: Bash(awf run openspec-tdd/flow-update:*), Bash(cat:*), Bash(ls:*), Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Read
 ---
 
 Revise the artifacts of an existing change: `flow-update` runs the drafting agent in the worktree of the change, passes the gates and commits. The EGM review of the change follows.

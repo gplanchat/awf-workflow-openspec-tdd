@@ -222,7 +222,7 @@ test('flow-review: in the default silent output, "waiting" still prints the ques
 
   assert.equal(run.status, 3);
   assert.match(run.output, /Question \(decision\): The EGM review of demo found 7 blocking issue/);
-  assert.match(run.output, /To answer: AWF_WORKFLOWS_PATH=\S+ awf resume \S+ --from check --input egm_decision=<answer>/);
+  assert.match(run.output, /To answer: awf resume \S+ --from check --input egm_decision=<answer>/);
 });
 
 test('flow-review: "revise" ends in "declined" and records the decision', { skip: !available }, () => {

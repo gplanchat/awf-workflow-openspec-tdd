@@ -187,7 +187,7 @@ Then draft the change from it:
 
 ## Requirements
 
-- awf 0.11.9 or later
+- awf 0.11.10 or later
 - git, bash, jq, and `flock` (util-linux) for parallel tasks
 - Node.js 24 or later (the task parser is TypeScript run by Node)
 - the `openspec` CLI
@@ -342,7 +342,7 @@ the workflow succeeds. With one, the `ask` operation of the command contract put
 run stops in its terminal state `waiting`. The default `ask` prints the question and the line that answers it:
 
 ```bash
-AWF_WORKFLOWS_PATH=<pack>/workflows awf resume <run> --from check --input egm_decision=proceed
+awf resume <run> --from check --input egm_decision=proceed
 ```
 
 `proceed` accepts the change with its Blockers; `revise` and `abandon` end the run in the state `declined`. To file the
@@ -456,7 +456,7 @@ decision or asked for a revision.
 ```
 
 The commands run `awf run openspec-tdd/<workflow>`. At the start of a session in a repository that holds an
-`openspec/` folder, the plugin checks that awf is 0.11.9 or later, that the project has an `.awf/` folder, that the
+`openspec/` folder, the plugin checks that awf is 0.11.10 or later, that the project has an `.awf/` folder, that the
 pack is installed and that `.awf/languages.yaml` exists. When `.awf/languages.yaml` lists pass proofs (a non-empty `proofs` key), it also checks for zpm 0.4.4.
 If an item is missing, Claude Code shows a message. Run `/flow:setup` to install what is missing: it shows each command
 (`awf upgrade`, `awf init`, `awf workflow install`, `zpm upgrade`, or a download of the awf or zpm release into
@@ -496,12 +496,11 @@ describes them.
   branch and its worktree after the acceptance, so that `flow-sync` creates a new one from main, then merge the
   result by hand.
 
-- The pack needs awf 0.11.9 or later: with 0.11.8 and earlier, `call_workflow` to a workflow of a pack fails
-  ([awf-project/cli#426](https://github.com/awf-project/cli/issues/426)).
+- The pack needs awf 0.11.10 or later: with 0.11.8 and earlier, `call_workflow` to a workflow of a pack fails
+  ([awf-project/cli#426](https://github.com/awf-project/cli/issues/426)), and 0.11.9 does not find a workflow of a
+  pack on `awf resume` ([awf-project/cli#433](https://github.com/awf-project/cli/issues/433)).
 - The `[critical]` tag is honoured by the PHP, TypeScript, Go and Rust slice workflows, not by `tdd-slice-threejs`.
 - `max_total` caps only the tasks of `(parallel)` groups; sequential tasks are not counted.
-- awf 0.11.9 resumes a workflow of a pack without its pack prefix, and does not find it: resume `flow-review` with
-  `AWF_WORKFLOWS_PATH` set to the pack's `workflows/` folder, as the default `ask` prints.
 
 ## Contributing
 

@@ -251,7 +251,7 @@ test('ask: the default prints the question, the options and the resume line of t
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^Question \(decision\): Proceed\?$/m);
   assert.match(result.stdout, /^Options: proceed, revise \(recommended: revise\)$/m);
-  assert.match(result.stdout, /^To answer: AWF_WORKFLOWS_PATH=\S+\/workflows awf resume r-1 --from check --input egm_decision=<answer>$/m);
+  assert.match(result.stdout, /^To answer: awf resume r-1 --from check --input egm_decision=<answer>$/m);
 });
 
 test('ask: exit 2 without --run, --question, --resume-step or --input, or with an unknown option', () => {

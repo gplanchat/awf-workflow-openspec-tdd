@@ -14,8 +14,8 @@
 set -euo pipefail
 
 PACK_REPO=gplanchat/awf-workflow-openspec-tdd
-PACK_VERSION=0.13.0 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
-AWF_VERSION=0.11.9 # the awf_version floor of manifest.yaml
+PACK_VERSION=0.13.1 # the version of manifest.yaml; scripts/claude-plugin.test.mts keeps them equal
+AWF_VERSION=0.11.10 # the awf_version floor of manifest.yaml
 ZPM_VERSION=0.4.4  # the zpm version that tdd-gate.sh reads proofs with
 BIN_DIR=${FLOW_BIN_DIR:-$HOME/.local/bin}
 # ponytail: unquoted, so that the allowed-tools pattern of /flow:setup matches; a plugin root with a space breaks it.
@@ -44,6 +44,9 @@ check() {
       version=$(cd "$ROOT" && awf workflow list 2>/dev/null | awk '$1 == "openspec-tdd" { print $2; exit }')
       if [[ -z $version ]]; then
         missing+=("the openspec-tdd pack is not installed. Fix: awf workflow install $PACK_REPO@$PACK_VERSION")
+      # awf workflow list shows a global pack too; /flow:setup and the change worktrees read the one in the project.
+      elif [[ ! -d $ROOT/.awf/workflow-packs/openspec-tdd ]]; then
+        missing+=("the openspec-tdd pack is installed outside the project only, where an agent confined to the project cannot read it. Fix: awf workflow install $PACK_REPO@$PACK_VERSION")
       elif older "$version" "$PACK_VERSION"; then
         missing+=("the openspec-tdd pack is $version, older than the $PACK_VERSION that the plugin calls. Fix: awf workflow install $PACK_REPO@$PACK_VERSION --force")
       fi

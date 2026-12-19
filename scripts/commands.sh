@@ -34,8 +34,7 @@
 #       --recommended <option> --resume-step <step> --input <name>
 #                            puts a question to a person for a run that then stops in its terminal state "waiting"; the
 #                            answer comes back as `awf resume <id> --from <step> --input <name>=<answer>`. The default
-#                            prints the question, the options and that resume line, prefixed with AWF_WORKFLOWS_PATH
-#                            set to the pack's workflows (awf 0.11.9 does not find a pack workflow on resume)
+#                            prints the question, the options and that resume line
 #
 # WORKTREE_BIN takes precedence over the declaration and the default.
 # AWF_BIN replaces the awf binary that run-tasks starts. FLOW_WORKFLOW_PREFIX is put before apply-task; without it, the name in the pack's manifest.yaml followed by "/" when the pack has one (an installed
@@ -298,9 +297,9 @@ op_ask() {
   [[ -n $run && -n $question && -n $step && -n $input ]] || die 2 "The operation ask needs --run, --question, --resume-step and --input."
   printf 'Question (%s): %s\n' "${kind:-decision}" "$question"
   if [[ -n $options ]]; then printf 'Options: %s%s\n' "${options//,/, }" "${recommended:+ (recommended: $recommended)}"; fi
-  # ponytail: awf 0.11.9 resumes a pack workflow without its pack prefix and does not find it; AWF_WORKFLOWS_PATH
-  # pointing at the pack's workflows works around it. Drop the prefix once awf resumes pack workflows.
-  printf 'To answer: AWF_WORKFLOWS_PATH=%q awf resume %s --from %s --input %s=<answer>\n' "$(cd "$here/../workflows" && pwd)" "$run" "$step" "$input"
+  # No path in the line: awf 0.11.10 reloads a pack workflow from its pack on resume, and a session confined to the
+  # project cannot run a line that cites a pack installed outside it.
+  printf 'To answer: awf resume %s --from %s --input %s=<answer>\n' "$run" "$step" "$input"
 }
 
 op_merge() {
