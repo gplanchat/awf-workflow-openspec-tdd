@@ -60,5 +60,5 @@
 
 ## 10. Release
 
-- [ ] 10.1 [outillage] Set `version` to `"0.14.0"` in `manifest.yaml` and `PACK_VERSION=0.14.0` in `claude-plugin/scripts/setup.sh`. Verified by: `grep -q '^version: "0.14.0"' manifest.yaml && grep -q '^PACK_VERSION=0.14.0' claude-plugin/scripts/setup.sh`
+- [x] 10.1 [outillage] Set `version` to `"0.14.0"` in `manifest.yaml` and `PACK_VERSION=0.14.0` in `claude-plugin/scripts/setup.sh`. Verified by: `grep -q '^version: "0.14.0"' manifest.yaml && grep -q '^PACK_VERSION=0.14.0' claude-plugin/scripts/setup.sh`
 - [ ] 10.2 [outillage] Set `version` to `"0.8.0"` in `claude-plugin/.claude-plugin/plugin.json`. Verified by: `grep -q '"version": "0.8.0"' claude-plugin/.claude-plugin/plugin.json`
