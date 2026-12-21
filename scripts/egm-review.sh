@@ -24,10 +24,16 @@
 #                                           in the change; exit 2 without a review, 3 without a matching finding
 #
 # In a Susan run (NEXUS_AGENT_RUN_ID set), init and decided move the clone to docs/propose-<change> when that branch
-# exists (locally or on origin), and never create it. report and decided then record the review in the change:
-# openspec/changes/<change>/egm-review.md and egm-review.json, committed alone on that branch, never on $BASE_BRANCH
-# (main). egm-review.json: the fields of flow-review.json, plus
-# findings[{reviewer, severity, label, scope, finding, recommendation}], label being the Conventional Comment label.
+# exists (locally or on origin), and never create it.
+#
+# report and decided record the review in the change, openspec/changes/<change>/egm-review.md and egm-review.json, on
+# any branch but $BASE_BRANCH (main), in every mode: a Susan run commits the two files alone, a local run leaves them
+# uncommitted. On the base branch, on a detached HEAD and outside a git work tree, nothing is written in the change.
+# egm-review.json: the fields of flow-review.json, plus
+# findings[{reviewer, severity, label, scope, finding, recommendation}], label being the Conventional Comment label, and
+# rounds[{round, commit, run, outcome}], kept across writes: report appends the round with the outcome clean or
+# waiting, decided sets the outcome of the entry of its run to accepted, revise or abandoned. Deleting rounds from
+# egm-review.json starts the review again from round 1.
 #
 # The feature part of a change is proposal.md, design.md and specs/; its implementation plan is tasks.md.
 set -u
@@ -72,23 +78,28 @@ all_findings() {
   done | jq -s .
 }
 
-# record <change>: in a run, commits egm-review.md and egm-review.json into the change, on its proposal branch only.
+# record <change> <filter>: writes egm-review.md and egm-review.json into the change on any branch but the base branch,
+# applying the jq <filter> to its rounds; commits them in a Susan run only.
 record() {
-  local change=$1 dir=openspec/changes/$1 base=${BASE_BRANCH:-main} typed
-  run_mode || return 0
-  if [[ $(git branch --show-current) == "$base" ]]; then
-    echo "Run mode: the review is not recorded in the change on $base: the run pushes only docs/propose-$change." >&2
+  local change=$1 filter=$2 dir=openspec/changes/$1 base=${BASE_BRANCH:-main} branch typed rounds status=.awf/status/flow-review.json
+  branch=$(git branch --show-current 2>/dev/null)
+  [[ -n $branch ]] || return 0
+  if [[ $branch == "$base" ]]; then
+    echo "The review is not recorded in the change on $base: only docs/propose-$change records it." >&2
     return 0
   fi
+  rounds=$(jq -c '.rounds // []' "$dir/egm-review.json" 2>/dev/null) || rounds='[]'
+  rounds=$(jq -c --argjson round "$(jq .round "$status")" --arg commit "$(jq -r .commit "$status")" --arg run "$(jq -r .run "$status")" "$filter" <<<"$rounds")
   if compgen -G "$status_dir/*.json" >/dev/null; then
-    jq --argjson findings "$(all_findings)" '. + {report: "'"$dir"'/egm-review.md", findings: $findings}' .awf/status/flow-review.json >"$dir/egm-review.json"
+    jq --argjson findings "$(all_findings)" --argjson rounds "$rounds" '. + {report: "'"$dir"'/egm-review.md", findings: $findings, rounds: $rounds}' "$status" >"$dir/egm-review.json"
     cp "$status_dir/review.md" "$dir/egm-review.md"
   elif [[ -f $dir/egm-review.json ]]; then
     # A resumed run in a fresh clone: only the decision changes.
-    jq --arg s "$(jq -r .status .awf/status/flow-review.json)" '.status = $s' "$dir/egm-review.json" >"$dir/egm-review.json.tmp" && mv "$dir/egm-review.json.tmp" "$dir/egm-review.json"
+    jq --arg s "$(jq -r .status "$status")" --argjson rounds "$rounds" '.status = $s | .rounds = $rounds' "$dir/egm-review.json" >"$dir/egm-review.json.tmp" && mv "$dir/egm-review.json.tmp" "$dir/egm-review.json"
   else
     return 0
   fi
+  run_mode || return 0
   git add -- "$dir/egm-review.json" "$dir/egm-review.md" 2>/dev/null || git add -- "$dir/egm-review.json"
   git diff --cached --quiet -- "$dir/egm-review.json" "$dir/egm-review.md" && return 0
   typed=$(bash "$here/openspec-tasks.sh" branch "$change") || exit 2
@@ -295,11 +306,11 @@ op_report() {
   } >"$status_dir/review.md"
   if [[ $(count Blocker) -gt 0 ]]; then
     write_status "$change" "$run" waiting
-    record "$change"
+    record "$change" '. + [{round: $round, commit: $commit, run: $run, outcome: "waiting"}]'
     exit 10
   fi
   write_status "$change" "$run" clean
-  record "$change"
+  record "$change" '. + [{round: $round, commit: $commit, run: $run, outcome: "clean"}]'
 }
 
 op_ask() {
@@ -311,16 +322,17 @@ op_ask() {
 }
 
 op_decided() {
-  local change=${1:-} run=${2:-}
+  local change=${1:-} run=${2:-} outcome
   check_change "$change"
   on_proposal_branch "$change"
   case ${3:-} in
-    proceed) write_status "$change" "$run" accepted ;;
-    revise) write_status "$change" "$run" revise ;;
-    abandon) write_status "$change" "$run" abandoned ;;
+    proceed) outcome=accepted ;;
+    revise) outcome=revise ;;
+    abandon) outcome=abandoned ;;
     *) die 2 "The decision \"${3:-}\" is not one of proceed, revise or abandon." ;;
   esac
-  record "$change"
+  write_status "$change" "$run" "$outcome"
+  record "$change" 'map(if .run == $run then .outcome = "'"$outcome"'" else . end)'
 }
 
 op_findings() {

@@ -142,15 +142,6 @@ test('run mode: a change reviewed on main is not recorded there, and says why', 
   assert.equal(git(root, 'rev-parse', 'HEAD'), mainBefore);
 });
 
-test('outside a run, report records nothing in the change', () => {
-  const root = runProject();
-  git(root, 'switch', '-q', 'docs/propose-demo');
-  for (const reviewer of ['zoom-out']) assert.equal(spawnSync('bash', [SCRIPT, 'save', reviewer], { cwd: root, input: BLOCKER, encoding: 'utf8', env: env(root) }).status, 0);
-  script(root, 'report', 'demo', 'run-1');
-  assert.equal(existsSync(join(root, 'openspec/changes/demo/egm-review.json')), false);
-  assert.equal(git(root, 'log', '-1', '--format=%s'), 'draft');
-});
-
 test('findings: the Blockers or all findings as Conventional Comments, from .awf/status/egm/ or the recorded review; exit 2 without a review, 3 without a match', () => {
   const root = runProject();
   assert.equal(script(root, 'findings', 'demo', 'blocking').status, 2);
@@ -505,6 +496,80 @@ test('A lead marked Blocker by its reviewer', () => {
   const all = script(root, 'findings', 'demo', 'all');
   assert.equal(all.status, 0, all.stderr);
   assert.equal(all.stdout, '- note (lead): The export may miss refunds. Scope: proposal.md:3, reviewer zoom-out. Recommendation: Name the orders.\n');
+});
+
+// Where the review is recorded, and the history of its rounds in egm-review.json.
+const RECORDED = ['openspec/changes/demo/egm-review.json', 'openspec/changes/demo/egm-review.md'];
+const recordedIn = (root: string) => RECORDED.filter((file) => existsSync(join(root, file)));
+const readRecorded = (root: string) => JSON.parse(readFileSync(join(root, RECORDED[0]), 'utf8')) as { rounds?: Finding[] };
+const BLOCKING = () => [verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE })];
+
+test('Outside a git work tree, report writes nothing in the change', () => {
+  const root = project();
+  assert.equal(reportOn(root, BLOCKING()).status, 10);
+  assert.deepEqual(recordedIn(root), []);
+});
+
+test('A local run in the worktree of the change', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const head = git(root, 'rev-parse', 'HEAD');
+
+  const run = reportOn(root, BLOCKING());
+  assert.equal(run.status, 10, run.stderr);
+  assert.deepEqual(recordedIn(root), RECORDED);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), head, 'HEAD does not move');
+  assert.equal(git(root, 'branch', '--show-current'), 'docs/propose-demo');
+});
+
+test('A Susan run', () => {
+  const root = runProject();
+  assert.equal(runScript(root, ['init', 'demo']).status, 0);
+  saveAll(root);
+  assert.equal(runScript(root, ['report', 'demo', 'run-1']).status, 10);
+
+  assert.deepEqual(git(root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), RECORDED);
+  assert.equal(git(root, 'log', '-1', '--format=%s', 'HEAD~1'), 'draft');
+  const status = JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8'));
+  assert.deepEqual(readRecorded(root).rounds, [{ round: 1, commit: status.commit, run: 'run-1', outcome: 'waiting' }]);
+});
+
+test('The base branch', () => {
+  for (const susan of [false, true]) {
+    const root = runProject();
+    const head = git(root, 'rev-parse', 'HEAD');
+    for (const reviewer of REVIEWER_NAMES) assert.equal(runScript(root, ['save', reviewer], '{"findings":[]}').status, 0);
+    const run = susan ? runScript(root, ['report', 'demo', 'run-1']) : script(root, 'report', 'demo', 'run-1');
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(recordedIn(root), [], `files written on main, Susan run: ${susan}`);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head);
+  }
+});
+
+test('A round answered revise', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  assert.equal(reportOn(root, BLOCKING()).status, 10);
+  const decided = script(root, 'decided', 'demo', 'run-1', 'revise');
+  assert.equal(decided.status, 0, decided.stderr);
+
+  const status = JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8'));
+  assert.equal(status.commit, git(root, 'rev-parse', 'HEAD'));
+  assert.deepEqual(readRecorded(root).rounds, [{ round: 1, commit: status.commit, run: 'run-1', outcome: 'revise' }]);
+});
+
+test('A rewrite keeps the history', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const history = [
+    { round: 1, commit: 'a'.repeat(40), run: 'r1', outcome: 'revise' },
+    { round: 2, commit: 'b'.repeat(40), run: 'r2', outcome: 'accepted' },
+  ];
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'accepted', findings: [], rounds: history }));
+
+  const run = reportOn(root, BLOCKING());
+  assert.equal(run.status, 10, run.stderr);
+  assert.deepEqual(readRecorded(root).rounds, [...history, { round: run.report?.round, commit: run.report?.commit, run: 'run-1', outcome: 'waiting' }]);
 });
 
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
