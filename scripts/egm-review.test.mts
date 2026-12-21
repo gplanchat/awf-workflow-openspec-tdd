@@ -755,3 +755,49 @@ test('A stale resume', () => {
   assert.equal(run.status, 4, run.stderr);
   assert.deepEqual([readFileSync(status), readFileSync(join(root, RECORDED[0]))], before);
 });
+
+// The routes of flow-review run by awf: the terminal states init_stopped and decided_stopped, and rounds across a resume.
+const INFERRED = JSON.stringify({ findings: [{ severity: 'Blocker', confidence: 'inferred', evidence: { path: 'openspec/changes/demo/proposal.md' }, scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' }] });
+
+test('flow-review: every Blocker downgraded by save, the run ends in done with status clean', { skip: !available }, () => {
+  const run = awf(project(), ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: INFERRED });
+
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual({ status: run.report?.status, blockers: run.report?.blockers, downgraded: run.report?.downgraded }, { status: 'clean', blockers: 0, downgraded: 7 });
+});
+
+test('flow-review: a new run on a waiting round ends in init_stopped with the resume line of that round', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'waiting')]);
+  const run = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+
+  assert.equal(run.status, 3, run.output);
+  assert.match(run.output, /terminal failure state: init_stopped/);
+  assert.match(run.output, /awf resume r1 --from check --input egm_decision=/);
+  assert.equal(run.prompts, '', 'no reviewer runs');
+});
+
+test('flow-review: a round answered revise leaves one entry of the first run with the outcome revise', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo');
+  const first = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+  assert.equal(first.report?.status, 'waiting', first.output);
+  const resumed = awf(root, ['resume', String(first.report?.run), '--from', 'check', '--input', 'egm_decision=revise']);
+
+  assert.match(resumed.output, /terminal failure state: declined/);
+  const rounds = readRecorded(root).rounds ?? [];
+  assert.equal(rounds.length, 1, JSON.stringify(rounds));
+  assert.deepEqual({ run: rounds[0]?.run, outcome: rounds[0]?.outcome }, { run: first.report?.run, outcome: 'revise' });
+});
+
+test('flow-review: revise in round 2 ends in decided_stopped with the message of decided', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'revise')]);
+  const first = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+  assert.equal(first.status, 3, first.output);
+  assert.equal(first.report?.status, 'waiting');
+  assert.equal(first.report?.round, 2);
+  const resumed = awf(root, ['resume', String(first.report?.run), '--from', 'check', '--input', 'egm_decision=revise']);
+
+  assert.equal(resumed.status, 3, resumed.output);
+  assert.match(resumed.output, /terminal failure state: decided_stopped/);
+  assert.match(resumed.output, /The change demo is in its second review round after a revise\. Answer proceed to accept it with the remaining findings for a follow-up change, or abandon to drop or split it\./);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
+});
