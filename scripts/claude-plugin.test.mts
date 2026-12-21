@@ -24,6 +24,11 @@ test('the marketplace lists the plugin, whose source holds a plugin.json of the 
   assert.match(String(json(manifest).version), /^\d+\.\d+\.\d+$/);
 });
 
+test('the plugin carries the version of the pack', () => {
+  const pack = readFileSync(join(ROOT, 'manifest.yaml'), 'utf8').match(/^version: "([^"]+)"/m)?.[1];
+  assert.equal(json(join(PLUGIN, '.claude-plugin', 'plugin.json')).version, pack);
+});
+
 test('each command has a description and runs only workflows of the pack, which its allowed-tools permit', () => {
   const manifest = readFileSync(join(ROOT, 'manifest.yaml'), 'utf8');
   const workflows = new Set([...(manifest.split(/^workflows:\s*$/m)[1] ?? '').matchAll(/^ {2}- ([\w-]+)\s*$/gm)].map((m) => m[1]));
