@@ -708,3 +708,50 @@ test('findings all prints the same lines as before, and the brief of round 2 the
   assert.equal(all.stdout, `${lines.join('\n')}\n`);
   assert.ok(briefOf(root).includes(`${lines.join('\n')}\n`), 'the brief prints the lines of findings all');
 });
+
+// The answers of round 2, and a resume of a round that is no longer the last one.
+/** A roundsProject() on docs/propose-demo with .awf/status/egm/round holding `round` (no file for undefined). */
+function answerProject(rounds: Finding[], round?: string): string {
+  const root = roundsProject('docs/propose-demo', rounds);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  if (round !== undefined) writeFileSync(join(root, ROUND), `${round}\n`);
+  return root;
+}
+
+test('The question of round 2', () => {
+  const root = answerProject([entry(1, 'r1', 'revise')], '2');
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), JSON.stringify({ findings: BLOCKING() }));
+
+  const run = script(root, 'ask', 'demo', 'r2');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^Options: proceed, abandon$/m);
+  assert.doesNotMatch(run.stdout, /recommended/);
+});
+
+test('Revise in round 2', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')], '2');
+
+  const run = script(root, 'decided', 'demo', 'r2', 'revise');
+  assert.equal(run.status, 4, run.stderr);
+  for (const word of ['demo', 'proceed', 'abandon']) assert.match(run.stderr, new RegExp(`\\b${word}\\b`), word);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
+});
+
+test('Revise in round 2 in a fresh clone: the round comes from the entry of the run', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')]);
+
+  const run = script(root, 'decided', 'demo', 'r2', 'revise');
+  assert.equal(run.status, 4, run.stderr);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
+});
+
+test('A stale resume', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')], '2');
+  const status = join(root, '.awf/status/flow-review.json');
+  writeFileSync(status, JSON.stringify({ change: 'demo', run: 'r2', commit: 'a'.repeat(40), round: 2, status: 'waiting' }));
+  const before = [readFileSync(status), readFileSync(join(root, RECORDED[0]))];
+
+  const run = script(root, 'decided', 'demo', 'r1', 'proceed');
+  assert.equal(run.status, 4, run.stderr);
+  assert.deepEqual([readFileSync(status), readFileSync(join(root, RECORDED[0]))], before);
+});

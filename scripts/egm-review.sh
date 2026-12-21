@@ -19,9 +19,12 @@
 #   egm-review.sh report <change> <run>     writes .awf/status/egm/review.md and .awf/status/flow-review.json;
 #                                           exit 0 without a Blocker, 10 with one, 30 when a reviewer has no .json
 #   egm-review.sh ask <change> <run>        files the question about the Blockers through the ask operation of the
-#                                           command contract (commands.sh ask)
+#                                           command contract (commands.sh ask); in round 2, proceed and abandon
+#                                           only, with no recommended answer
 #   egm-review.sh decided <change> <run> <decision>
-#                                           records the decision in .awf/status/flow-review.json
+#                                           records the decision in .awf/status/flow-review.json; exit 4, writing
+#                                           nothing, when the entry of <run> in rounds is not the last one, or on
+#                                           revise in round 2 (.awf/status/egm/round, else the entry of <run>)
 #   egm-review.sh findings <change> <blocking|all>
 #                                           prints the findings as Conventional Comments, one list item each, Blockers
 #                                           only or all: from .awf/status/egm/, else from the egm-review.json recorded
@@ -346,13 +349,19 @@ op_report() {
 op_ask() {
   local change=${1:-} run=${2:-}
   check_change "$change"
+  if [[ $(cat "$status_dir/round" 2>/dev/null) == 2 ]]; then
+    bash "$here/commands.sh" ask --run "$run" --kind decision \
+      --question "Round 2 of the EGM review of $change, after a revise, found $(count Blocker) blocking issue(s), listed in .awf/status/egm/review.md. Proceed to acceptance with these findings, or abandon the change?" \
+      --options proceed,abandon --resume-step check --input egm_decision
+    return
+  fi
   bash "$here/commands.sh" ask --run "$run" --kind decision \
     --question "The EGM review of $change found $(count Blocker) blocking issue(s), listed in .awf/status/egm/review.md. Proceed to acceptance, revise the change, or abandon it?" \
     --options proceed,revise,abandon --recommended revise --resume-step check --input egm_decision
 }
 
 op_decided() {
-  local change=${1:-} run=${2:-} outcome
+  local change=${1:-} run=${2:-} outcome rounds last round
   check_change "$change"
   on_proposal_branch "$change"
   case ${3:-} in
@@ -361,6 +370,15 @@ op_decided() {
     abandon) outcome=abandoned ;;
     *) die 2 "The decision \"${3:-}\" is not one of proceed, revise or abandon." ;;
   esac
+  rounds=$(jq -c '.rounds // []' "openspec/changes/$change/egm-review.json" 2>/dev/null) || rounds='[]'
+  last=$(jq -r '.[-1].run // empty' <<<"$rounds")
+  if [[ -n $last && $last != "$run" ]] && jq -e --arg run "$run" 'any(.[]; .run == $run)' <<<"$rounds" >/dev/null; then
+    die 4 "The run $run answers an older round of the EGM review of $change: run $last reviewed the change after it. Answer the last round, or run flow-review again."
+  fi
+  # A fresh clone has no round file: the round of the entry of the run, else 1.
+  round=$(cat "$status_dir/round" 2>/dev/null) || round=$(jq -r --arg run "$run" '[.[] | select(.run == $run)][0].round // 1' <<<"$rounds")
+  [[ $outcome == revise && $round == 2 ]] &&
+    die 4 "The change $change is in its second review round after a revise. Answer proceed to accept it with the remaining findings for a follow-up change, or abandon to drop or split it."
   write_status "$change" "$run" "$outcome"
   record "$change" 'map(if .run == $run then .outcome = "'"$outcome"'" else . end)'
 }
