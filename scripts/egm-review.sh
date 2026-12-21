@@ -61,7 +61,7 @@ on_proposal_branch() {
 }
 
 # Conventional Comment label of each EGM severity.
-LABELS='{"Blocker": "issue (blocking)", "Major": "issue (non-blocking)", "Nit": "nitpick (non-blocking)"}'
+LABELS='{"Blocker": "issue (blocking)", "Major": "issue (non-blocking)", "Nit": "nitpick (non-blocking)", "Lead": "note (lead)"}'
 
 # all_findings: the findings of .awf/status/egm/<reviewer>.json, with their reviewer and label, as a JSON array.
 all_findings() {
@@ -254,11 +254,16 @@ count() { # count <severity>
   cat "$status_dir"/*.json 2>/dev/null | jq -s --arg s "$1" '[.[].findings[] | select(.severity == $s)] | length'
 }
 
+count_downgraded() {
+  cat "$status_dir"/*.json 2>/dev/null | jq -s '[.[].findings[] | select(.downgraded)] | length'
+}
+
 write_status() { # write_status <change> <run> <status>
   mkdir -p .awf/status
   # The commit reviewed: a review of an older version of the change does not count for /flow:accept.
   jq -n --arg change "$1" --arg run "$2" --arg status "$3" --arg commit "$(git rev-parse HEAD 2>/dev/null)" --argjson blockers "$(count Blocker)" --argjson majors "$(count Major)" --argjson nits "$(count Nit)" \
-    '{change: $change, run: $run, commit: $commit, blockers: $blockers, majors: $majors, nits: $nits, report: ".awf/status/egm/review.md", status: $status}' >.awf/status/flow-review.json
+    --argjson leads "$(count Lead)" --argjson downgraded "$(count_downgraded)" --argjson round "$(cat "$status_dir/round" 2>/dev/null || echo 1)" \
+    '{change: $change, run: $run, commit: $commit, round: $round, blockers: $blockers, majors: $majors, nits: $nits, leads: $leads, downgraded: $downgraded, report: ".awf/status/egm/review.md", status: $status}' >.awf/status/flow-review.json
 }
 
 op_report() {
@@ -279,12 +284,12 @@ op_report() {
       "Fix the cause given there, then run flow-review again."
   {
     printf '# EGM review of %s\n\nBlockers: %s, Majors: %s, Nits: %s.\n' "$change" "$(count Blocker)" "$(count Major)" "$(count Nit)"
-    for severity in Blocker Major Nit; do
-      printf '\n## %s\n' "$severity"
+    for severity in Blocker Major Nit Lead; do
+      printf '\n## %s\n' "${severity/Lead/Leads}"
       for reviewer in $(jq -r '.[]' <<<"$REVIEWERS"); do
         [[ -f $status_dir/$reviewer.json ]] || continue
         # Conventional Comments: Blocker is an issue (blocking), Major an issue (non-blocking), Nit a nitpick (non-blocking).
-        jq -r --arg s "$severity" --arg r "$reviewer" --argjson labels "$LABELS" '$labels[$s] as $label | .findings[] | select(.severity == $s) | "\n- **\($label):** \(.finding)\n  Scope: `\(.scope // "?")`, reviewer \($r).\(if .recommendation then "\n  Recommendation: \(.recommendation)" else "" end)"' "$status_dir/$reviewer.json"
+        jq -r --arg s "$severity" --arg r "$reviewer" --argjson labels "$LABELS" '$labels[$s] as $label | .findings[] | select(.severity == $s) | "\n- **\($label):** \(.finding)\n  Scope: `\(.scope // "?")`, reviewer \($r).\(if .downgraded then " Downgraded from \(.downgraded.from): \(.downgraded.reason)." else "" end)\(if .recommendation then "\n  Recommendation: \(.recommendation)" else "" end)"' "$status_dir/$reviewer.json"
       done
     done
   } >"$status_dir/review.md"

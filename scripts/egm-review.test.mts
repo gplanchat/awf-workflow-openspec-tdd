@@ -446,6 +446,67 @@ test('A Major without confidence', () => {
   assert.deepEqual(saveOne(project(), given).stored, given);
 });
 
+// The report on stored findings: zoom-out answers with the given findings, the six other reviewers with none.
+const REVIEWER_NAMES = ['zoom-out', 'comprehension', 'design', 'structural', 'style', 'implementation-readiness', 'codebase-details'];
+function reportOn(root: string, findings: Finding[]) {
+  for (const reviewer of REVIEWER_NAMES) {
+    const input = JSON.stringify({ findings: reviewer === 'zoom-out' ? findings : [] });
+    const saved = spawnSync('bash', [SCRIPT, 'save', reviewer], { cwd: root, encoding: 'utf8', input, env: env(root) });
+    assert.equal(saved.status, 0, saved.stderr);
+  }
+  const run = script(root, 'report', 'demo', 'run-1');
+  const status = existsSync(join(root, '.awf/status/flow-review.json')) ? (JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8')) as Record<string, unknown>) : null;
+  const review = existsSync(join(root, '.awf/status/egm/review.md')) ? readFileSync(join(root, '.awf/status/egm/review.md'), 'utf8') : '';
+  return { status: run.status, stderr: run.stderr, report: status, review };
+}
+const lead = (finding: string): Finding => ({ ...verifiedBlocker('No direct evidence found', { confidence: 'unsourced' }), finding });
+
+test('A report with a lead and a downgrade', () => {
+  const absent = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' }, { finding: 'The export misses invoices.' });
+  const run = reportOn(project(), [lead('The export may miss refunds.'), absent]);
+
+  assert.equal(run.status, 0, run.stderr);
+  const nit = run.review.indexOf('\n## Nit\n');
+  const leads = run.review.indexOf('\n## Leads\n');
+  assert.ok(nit >= 0 && leads > nit, `no section Leads after Nit in:\n${run.review}`);
+  assert.match(run.review.slice(leads), /- \*\*note \(lead\):\*\* The export may miss refunds\./);
+  assert.match(run.review, /- \*\*issue \(non-blocking\):\*\* The export misses invoices\.\n {2}Scope: `proposal\.md:3`, reviewer zoom-out\. Downgraded from Blocker: quote not found\./);
+});
+
+test('Leads stay out of the counts', () => {
+  const inferred = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  const run = reportOn(project(), [verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE }), lead('First lead.'), lead('Second lead.'), inferred]);
+
+  assert.equal(run.status, 10, run.stderr);
+  assert.match(run.review, /Blockers: 1, Majors: 1, Nits: 0\./);
+  assert.deepEqual(
+    { blockers: run.report?.blockers, majors: run.report?.majors, leads: run.report?.leads, downgraded: run.report?.downgraded, round: run.report?.round, status: run.report?.status },
+    { blockers: 1, majors: 1, leads: 2, downgraded: 1, round: 1, status: 'waiting' },
+  );
+});
+
+test('Every Blocker downgraded', () => {
+  const inferred = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  const run = reportOn(project(), [inferred, { ...inferred, finding: 'A second Blocker.' }]);
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(
+    { blockers: run.report?.blockers, majors: run.report?.majors, downgraded: run.report?.downgraded, leads: run.report?.leads, status: run.report?.status },
+    { blockers: 0, majors: 2, downgraded: 2, leads: 0, status: 'clean' },
+  );
+});
+
+test('A lead marked Blocker by its reviewer', () => {
+  const root = project();
+  assert.equal(reportOn(root, [lead('The export may miss refunds.')]).status, 0);
+
+  const blocking = script(root, 'findings', 'demo', 'blocking');
+  assert.equal(blocking.status, 3, blocking.stdout);
+  const all = script(root, 'findings', 'demo', 'all');
+  assert.equal(all.status, 0, all.stderr);
+  assert.equal(all.stdout, '- note (lead): The export may miss refunds. Scope: proposal.md:3, reviewer zoom-out. Recommendation: Name the orders.\n');
+});
+
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
   const root = project();
   for (const version of ['0.1.0', '0.10.0', '0.9.2']) mkdirSync(join(root, 'cfg', 'plugins', 'cache', 'egm', 'egm', version, 'agents'), { recursive: true });
