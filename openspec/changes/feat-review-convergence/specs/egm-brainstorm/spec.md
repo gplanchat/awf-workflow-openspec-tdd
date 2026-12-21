@@ -2,46 +2,32 @@
 
 ## Purpose
 
-The EGM review of an idea by `/flow:brainstorm`: how many review rounds it runs, the evidence it asks of its reviewers,
-and which findings can change the direction of the concepts brief `.awf/briefs/<change>.md`.
+The EGM review of an idea by `/flow:brainstorm`: the round count kept in the concepts brief `.awf/briefs/<change>.md`,
+the file that `/flow:propose` drafts the change from, and the limit of two review rounds.
 
 ## ADDED Requirements
 
-### Requirement: The idea is written to the concepts brief before the first round
-Before the first round, `/flow:brainstorm` SHALL write the idea to `.awf/briefs/<change>.md` under a heading `Hypothesis`, followed by the line `Review rounds: 0`, and the reviewers SHALL read that file. When the file already exists, `/flow:brainstorm` SHALL keep it and read the count from it. A round is one launch of the six reviewers.
-
-#### Scenario: A new idea
-- **WHEN** `/flow:brainstorm <change> <idea>` starts and `.awf/briefs/<change>.md` does not exist
-- **THEN** the file holds a heading `Hypothesis` with the idea and the line `Review rounds: 0` before any reviewer starts
-
-#### Scenario: A brief already reviewed once
-- **WHEN** `.awf/briefs/<change>.md` holds `Review rounds: 1`
-- **THEN** the next launch of the reviewers is the second round
-
-### Requirement: The reviewers of an idea give their evidence
-The prompt of each reviewer of `/flow:brainstorm` SHALL ask for the `confidence` and `evidence` of each finding, with the levels `verified`, `inferred` and `unsourced` of `flow-review`.
-
-#### Scenario: The prompt of a reviewer
-- **WHEN** `/flow:brainstorm` launches a reviewer
-- **THEN** its prompt asks for `confidence` and `evidence` with `path`, `lines` and `quote`
-
-### Requirement: Only a found quote changes the direction
-Before acting on a finding, `/flow:brainstorm` SHALL look up its quote with `Grep`. A finding whose quote is not found SHALL count as `inferred`. Only a `verified` finding SHALL change the direction of the concepts brief; the others SHALL go to a section `Later`.
-
-#### Scenario: A quote not found
-- **WHEN** a reviewer gives a verified finding whose quote `Grep` does not find
-- **THEN** the finding goes to the section `Later` and the direction of the brief stays as it is
-
-### Requirement: The brief keeps the hypothesis, the round count and the later findings
-When `/flow:brainstorm` writes the concepts brief from the template of the EGM skill, it SHALL keep `Hypothesis`, the line `Review rounds` increased by one, and `Later` above `Overview`, and put out-of-scope items in `Out-of-Scope Non-Goals`. `/flow:propose` SHALL read neither `Later` nor `Out-of-Scope Non-Goals` as a requirement.
+### Requirement: The concepts brief counts the review rounds
+The concepts brief SHALL hold the line `Review rounds: N` right below its title, where a round is one launch of the six reviewers in Step 2 of `skills/egm-brainstorm/SKILL.md` of the EGM plugin. Each time Step 2 writes the brief, `/flow:brainstorm` SHALL write the count plus one. A missing brief, or a brief without that line, SHALL count as 0.
 
 #### Scenario: The brief after the first round
-- **WHEN** the first round ends and the brief is written
-- **THEN** `.awf/briefs/<change>.md` holds `Hypothesis`, `Review rounds: 1` and `Later` above `Overview`
+- **WHEN** `/flow:brainstorm <change> <idea>` starts without `.awf/briefs/<change>.md` and its first round writes the brief
+- **THEN** the brief holds `Review rounds: 1` right below its title
+
+#### Scenario: A brief already reviewed once
+- **WHEN** `.awf/briefs/<change>.md` holds `Review rounds: 1` and `/flow:brainstorm` launches the reviewers
+- **THEN** that launch is the second round, and the brief it writes holds `Review rounds: 2`
 
 ### Requirement: Two rounds at most
-After the second round, `/flow:brainstorm` SHALL skip the refinement loop of the EGM skill and SHALL not offer the option `Continue refining`.
+After the second round, `/flow:brainstorm` SHALL skip Step 3 of the EGM skill, the refinement loop, SHALL leave out the option `Continue refining` of the final question of Step 4, and SHALL point to `/flow:propose <change>`.
 
 #### Scenario: The end of the second round
-- **WHEN** the brief reads `Review rounds: 2`
-- **THEN** `/flow:brainstorm` offers no further round and points to `/flow:propose <change>`
+- **WHEN** the second round writes the brief with `Review rounds: 2`
+- **THEN** the final question holds no option `Continue refining`, and `/flow:brainstorm` points to `/flow:propose <change>`
+
+### Requirement: A brief reviewed twice launches no reviewer
+When `/flow:brainstorm` starts and the concepts brief already reads `Review rounds: 2`, it SHALL launch no reviewer and SHALL point to `/flow:propose <change>`.
+
+#### Scenario: A brief reviewed twice
+- **WHEN** `/flow:brainstorm <change> <idea>` starts and `.awf/briefs/<change>.md` holds `Review rounds: 2`
+- **THEN** no reviewer starts, the brief stays as it is, and `/flow:brainstorm` points to `/flow:propose <change>`

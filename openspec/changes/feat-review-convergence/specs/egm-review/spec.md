@@ -9,43 +9,59 @@ following a `revise`.
 ## ADDED Requirements
 
 ### Requirement: A finding carries its confidence and evidence
-The JSON object of a reviewer SHALL accept, per finding, `confidence` (`verified`, `inferred` or `unsourced`), `evidence` and `failure`. A `verified` finding gives `evidence.path` relative to the repository root, `evidence.lines` and an exact `evidence.quote`; an `inferred` one gives `evidence.path`; an `unsourced` one gives the string `"No direct evidence found"`. The reviewer brief and the prompt describe these fields.
+The JSON object of a reviewer SHALL accept, per finding, `confidence` (`verified`, `inferred` or `unsourced`), `evidence` and `failure`. A `verified` finding gives `evidence.path`, `evidence.lines` and an exact `evidence.quote` of at least 20 characters; a Blocker also gives `failure`, the case that fails. The reviewer brief and the prompt SHALL describe these fields, the 20-character minimum and the rule on `failure`.
 
 #### Scenario: The prompt describes the evidence
 - **WHEN** `egm-review.sh brief <change> <reviewer>` runs and the reviewer agent receives `prompts/egm-review.md`
 - **THEN** the text names `confidence` with its three levels, `evidence` with `path`, `lines` and `quote`, the minimum of 20 characters of a quote, and `failure` as required for a Blocker
 
-### Requirement: An unsourced finding becomes a lead
-`egm-review.sh save` SHALL store a finding whose `confidence` is `unsourced` or missing with the severity `Lead` and the field `"lead": {"from": <severity given by the reviewer>}`, whatever that severity.
+### Requirement: Only an unsourced finding becomes a lead
+`egm-review.sh save` SHALL store a finding whose `confidence` is `unsourced` with the severity `Lead` and `"lead": {"from": <severity given by the reviewer>}`. A `confidence` that is absent or not one of `verified`, `inferred` and `unsourced` SHALL count as `inferred`. A finding that no check changes SHALL be stored as the reviewer gave it.
 
 #### Scenario: An unsourced Blocker
 - **WHEN** a reviewer returns a Blocker with `confidence` `unsourced`
 - **THEN** `.awf/status/egm/<reviewer>.json` holds that finding with the severity `Lead` and `"lead": {"from": "Blocker"}`
 
-#### Scenario: A finding without confidence
+#### Scenario: A Major without confidence
 - **WHEN** a reviewer returns a Major without `confidence`
-- **THEN** the stored finding has the severity `Lead` and `"lead": {"from": "Major"}`
+- **THEN** the stored finding is the Major as the reviewer gave it, without `lead`
 
-### Requirement: A Blocker without verified evidence becomes a Major
-`egm-review.sh save` SHALL store a Blocker whose `confidence` is `inferred`, or that has no `failure`, as a Major with `"downgraded": {"from": "Blocker", "reason": "no verified evidence"}`.
+### Requirement: A Blocker without verified evidence or failure case becomes a Major
+`egm-review.sh save` SHALL store a Blocker whose `confidence` is not `verified` as a Major with `"downgraded": {"from": "Blocker", "reason": "no verified evidence"}`, and a `verified` Blocker without a non-empty `failure` as a Major with the reason `no failure case`.
 
 #### Scenario: An inferred Blocker
 - **WHEN** a reviewer returns a Blocker with `confidence` `inferred`
 - **THEN** the stored finding has the severity `Major` and `"downgraded": {"from": "Blocker", "reason": "no verified evidence"}`
 
+#### Scenario: A Blocker in the old shape
+- **WHEN** a reviewer returns a Blocker with neither `confidence`, `evidence` nor `failure`
+- **THEN** the stored finding is a Major with the reason `no verified evidence`, and the report lists it
+
+#### Scenario: A Blocker with an unknown confidence
+- **WHEN** a reviewer returns a Blocker with `"confidence": "high"`
+- **THEN** the stored finding is a Major with the reason `no verified evidence`
+
 #### Scenario: A verified Blocker without failure
 - **WHEN** a reviewer returns a verified Blocker whose quote is in the file, without `failure`
-- **THEN** the stored finding has the severity `Major` with the reason `no verified evidence`
+- **THEN** the stored finding is a Major with the reason `no failure case`
 
 ### Requirement: The quote of a verified finding is looked up in its file
-For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in the whole file `evidence.path`, each run of white space collapsed to one space in both. A quote shorter than 20 characters gives the reason `quote too short`; a missing file or a quote not found gives `quote not found`. A Blocker then becomes a Major with `downgraded`; another finding becomes `inferred`.
+For a `verified` finding, `egm-review.sh save` SHALL remove `*` and backticks and collapse each run of white space to one space in the quote and in the file `evidence.path`, then search the quote in the whole file with `grep -qF -e`. A quote under 20 characters once normalised gives `quote too short`; a missing file or a quote not found gives `quote not found`. A Blocker then becomes a Major with `downgraded`; a Major or a Nit becomes `inferred`.
 
 #### Scenario: The quote is found at other lines
 - **WHEN** a verified Blocker with `failure` quotes a passage that is in the file at other lines than `evidence.lines`
 - **THEN** the stored finding stays a Blocker without `downgraded`
 
 #### Scenario: White space differs
-- **WHEN** a verified Blocker quotes a passage whose line breaks and repeated spaces differ from the file
+- **WHEN** a verified Blocker with `failure` quotes a passage whose line breaks and repeated spaces differ from the file
+- **THEN** the stored finding stays a Blocker
+
+#### Scenario: A quote that starts with a task box
+- **WHEN** a verified Blocker with `failure` quotes `- [ ] 1.1 Export every order of the period`, a line of `tasks.md`
+- **THEN** the stored finding stays a Blocker
+
+#### Scenario: A quote with Markdown markup
+- **WHEN** a verified Blocker with `failure` quotes `exports every order of the period` and the file reads ``exports **every** order of the `period` ``
 - **THEN** the stored finding stays a Blocker
 
 #### Scenario: The quote is not in the file
@@ -64,12 +80,23 @@ For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in 
 - **WHEN** a verified Major quotes a passage absent from the file
 - **THEN** the stored finding stays a Major with `confidence` `inferred`
 
-### Requirement: The evidence path stays inside the repository
-`egm-review.sh save` SHALL treat an `evidence.path` that is absolute or holds a `..` segment as a file that does not exist, and SHALL read no file for it.
+### Requirement: The evidence path stays inside the reviewed files
+`egm-review.sh save` SHALL treat as `quote not found`, and read no file for it, an `evidence.path` that is absolute, holds a `..` segment, starts with `.awf/` or matches `openspec/changes/*/egm-review.*`.
 
 #### Scenario: A path that leaves the repository
 - **WHEN** a verified Blocker gives `evidence.path` `../outside.md`, and that file exists next to the repository with the quoted passage
 - **THEN** the stored finding is a Major with the reason `quote not found`
+
+#### Scenario: A quote taken from the recorded review
+- **WHEN** a verified Blocker quotes a passage of `openspec/changes/<change>/egm-review.md` and gives that file as `evidence.path`
+- **THEN** the stored finding is a Major with the reason `quote not found`
+
+### Requirement: Malformed evidence is not found
+`egm-review.sh save` SHALL treat as `quote not found` a `verified` finding whose `evidence` is not an object with a string `path` and a string `quote`, and SHALL exit with 0 for it.
+
+#### Scenario: Evidence that is not an object
+- **WHEN** a reviewer returns a verified Blocker with `failure` and `"evidence": "see the proposal"`
+- **THEN** `save` exits with 0 and the stored finding is a Major with the reason `quote not found`
 
 ### Requirement: The report lists leads and downgrades apart
 `egm-review.sh report` SHALL count only `Blocker`, `Major` and `Nit` in their totals, list the leads in a section `Leads` after `Nit` with the label `note (lead)`, and show the reason of each downgraded finding.
@@ -83,7 +110,7 @@ For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in 
 - **THEN** `flow-review.json` has `blockers` 1 and `leads` 2
 
 ### Requirement: The status file gives the round, leads and downgrades
-`egm-review.sh report` SHALL write `round`, `leads` and `downgraded` in `.awf/status/flow-review.json`. `blockers` SHALL count the Blockers left after the checks, and the run SHALL stop in `waiting` only when that count is above zero. The values of `status` do not change.
+`egm-review.sh report` SHALL write `round`, `leads` and `downgraded` in `.awf/status/flow-review.json`, next to `commit`, the output of `git rev-parse HEAD`. `blockers` SHALL count the Blockers left after the checks, and the run SHALL stop in `waiting` only when that count is above zero. The values of `status` do not change.
 
 #### Scenario: Every Blocker downgraded
 - **WHEN** every Blocker of a round is downgraded by `save`
@@ -112,7 +139,7 @@ For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in 
 - **THEN** no file of the change is written
 
 ### Requirement: The recorded review keeps the history of its rounds
-`egm-review.json` SHALL hold `rounds`, kept across writes. `report` SHALL append `{round, commit, run, outcome}` with the outcome `clean` or `waiting`; `decided` SHALL set the outcome of the last entry to `accepted`, `revise` or `abandoned`; `init` with `egm_reset=true` SHALL append `{reset: true, run, date}`.
+`egm-review.json` SHALL hold `rounds`, kept across writes. `report` SHALL append `{round, commit, run, outcome}`, with the `commit` of `flow-review.json` and the outcome `clean` or `waiting`; `decided` SHALL set the outcome of the entry whose `run` is the resumed run to `accepted`, `revise` or `abandoned`. Without `rounds`, the review starts again from round 1.
 
 #### Scenario: A round answered revise
 - **WHEN** a round reports a Blocker, then the run resumes with `egm_decision=revise`
@@ -122,8 +149,15 @@ For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in 
 - **WHEN** `egm-review.json` already holds two entries and a new round reports
 - **THEN** `rounds` holds the two entries followed by the new one
 
+### Requirement: A stale resume records nothing
+`egm-review.sh decided` SHALL fail before any write when the entry of `rounds` whose `run` is the resumed run is not the last entry, and `flow-review` SHALL end in the terminal state `decided_stopped` with a message that names the change and says to answer the last round or to run `flow-review` again.
+
+#### Scenario: A stale resume
+- **WHEN** `rounds` holds the entry of run `r1` followed by the entry of run `r2`, and run `r1` resumes with `egm_decision=proceed`
+- **THEN** the run ends in `decided_stopped` with that message, and `flow-review.json` and `egm-review.json` stay unchanged
+
 ### Requirement: The round follows the last outcome
-`init` SHALL start round 2 when the last entry of `rounds` after the last reset has the outcome `revise`, and round 1 otherwise. It SHALL write the round to `.awf/status/egm/round` and to `flow-review.json`.
+On a branch where the review is recorded, `init` SHALL start round 2 when the last entry of `rounds` has the outcome `revise`, and round 1 otherwise; on any other branch, and outside a git work tree, it SHALL start round 1. It SHALL write the round to `.awf/status/egm/round`.
 
 #### Scenario: After a revise
 - **WHEN** the last entry of `rounds` has the outcome `revise`
@@ -137,33 +171,34 @@ For a `verified` finding, `egm-review.sh save` SHALL search `evidence.quote` in 
 - **WHEN** the change has no `egm-review.json`, or one without `rounds`
 - **THEN** `init` writes `1` to `.awf/status/egm/round`
 
+#### Scenario: On the base branch
+- **WHEN** `init` runs on `main` and the last entry of `rounds` has the outcome `revise` or `waiting`
+- **THEN** `init` writes `1` to `.awf/status/egm/round`
+
 ### Requirement: A round without an answer stops the next run
-When the last entry of `rounds` after the last reset has the outcome `waiting`, `init` SHALL exit with status 4 before it clears `.awf/status/egm/`, with a message that gives `awf resume <run> --from check --input egm_decision=<answer>` for the run of that entry. `flow-review` SHALL end with that message and the status 4.
+On a branch where the review is recorded, when the last entry of `rounds` has the outcome `waiting`, `init` SHALL stop before it clears `.awf/status/egm/`, and `flow-review` SHALL end in the terminal state `init_stopped`. Its message SHALL give `awf resume <run> --from check --input egm_decision=<answer>` for the run of that entry, and the deletion of `rounds` from `egm-review.json` for a run that can no longer be resumed.
 
 #### Scenario: A new run on a waiting round
-- **WHEN** `flow-review` runs on a change whose last round has the outcome `waiting`
-- **THEN** the run fails with the status 4 and the resume line of that round, and `.awf/status/egm/` keeps its files
-
-### Requirement: A reset starts the review again from round 1
-`flow-review` SHALL take an input `egm_reset`, `false` by default. With `egm_reset=true`, `init` SHALL append a reset entry to `rounds` and start round 1, whatever the last outcome.
-
-#### Scenario: A reset after a revise in round 2
-- **WHEN** `flow-review` runs with `egm_reset=true` on a change whose last entry has the outcome `revise`
-- **THEN** `rounds` ends with a reset entry and `init` writes `1` to `.awf/status/egm/round`
+- **WHEN** `flow-review` runs on `docs/propose-<change>` and the last entry of `rounds` has the outcome `waiting`
+- **THEN** the run ends in `init_stopped`, the output holds the resume line of that round and the deletion of `rounds`, and `.awf/status/egm/` keeps its files
 
 ### Requirement: The brief of round 2 carries round 1
-In round 2, `egm-review.sh brief` SHALL add the findings of round 1 read from `egm-review.json`, the rule that a finding addressed by the fixes is not raised again unless the fix is wrong, and `git diff <commit of round 1>` against the working tree, limited to the files of the change without `egm-review.json` and `egm-review.md`.
+In round 2, `egm-review.sh brief` SHALL add the findings of `.findings` in `egm-review.json`, never those of `.awf/status/egm/`, the rule that a finding addressed by the fixes is not raised again unless the fix is wrong, and `git diff <commit of round 1>` against the working tree, limited to the files of the change without `egm-review.json` and `egm-review.md`.
 
 #### Scenario: Round 2 with uncommitted fixes
 - **WHEN** `brief` runs in round 2 and `design.md` has an uncommitted edit since the commit of round 1
 - **THEN** the brief holds the findings of round 1, the rule, and a diff with that edit and no line of `egm-review.*`
+
+#### Scenario: The answers of the current round stay out
+- **WHEN** `brief` runs in round 2 and `.awf/status/egm/zoom-out.json` holds a finding of the current round
+- **THEN** the brief does not hold that finding
 
 #### Scenario: Round 1
 - **WHEN** `brief` runs in round 1
 - **THEN** the brief holds neither findings of an earlier round nor a diff
 
 ### Requirement: Round 2 offers proceed and abandon only
-In round 2, `egm-review.sh ask` SHALL offer `proceed` and `abandon` with no recommended answer. `egm-review.sh decided` SHALL exit with status 2 on `revise` in round 2, with a message that names the change and the two answers, and record nothing; `flow-review` SHALL end with that message and the status 2.
+In round 2, `egm-review.sh ask` SHALL offer `proceed` and `abandon` with no recommended answer. On `revise` in round 2, `egm-review.sh decided` SHALL record nothing, and `flow-review` SHALL end in the terminal state `decided_stopped` with a message that names the change and the two answers.
 
 #### Scenario: The question of round 2
 - **WHEN** round 2 reports a Blocker
@@ -171,4 +206,4 @@ In round 2, `egm-review.sh ask` SHALL offer `proceed` and `abandon` with no reco
 
 #### Scenario: Revise in round 2
 - **WHEN** a round 2 run resumes with `egm_decision=revise`
-- **THEN** `decided` exits with status 2, its message says to answer `proceed` or `abandon`, and the outcome of the last entry stays `waiting`
+- **THEN** the run ends in `decided_stopped`, its message says to answer `proceed` or `abandon`, and the outcome of the last entry stays `waiting`
