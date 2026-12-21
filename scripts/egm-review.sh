@@ -169,7 +169,7 @@ op_brief() {
   # The persona and the standard are given as text: the reviewer reads nothing outside the repository.
   printf '<persona>\n%s\n</persona>\n\nApply the persona above in Mode: REVIEW.\n' "$(awk 'NR == 1 && /^---$/ { front = 1; next } front && /^---$/ { front = 0; next } !front' "$root/agents/$persona.md")"
   if [[ $standard != - ]]; then printf '\n<target_standard>\n%s\n</target_standard>\n' "$(cat "$root/resources/document_standards/$standard.md")"; fi
-  printf '\nThe Output Format of the persona does not apply: report the same fields (severity, scope, finding, recommendation) in the JSON object described at the end of this prompt.\n'
+  printf '\nThe Output Format of the persona does not apply: report the same fields (severity, scope, finding, recommendation), with confidence, evidence and failure, in the JSON object described at the end of this prompt.\n'
   printf '\nThe document under review is the OpenSpec change "%s". Read these files, and the files they link to:\n' "$change"
   change_files "$change" "$scope" | sed 's/^/- /'
   case $scope in

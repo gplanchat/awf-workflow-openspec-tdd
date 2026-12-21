@@ -311,6 +311,16 @@ test('egm-review.sh brief: the feature reviewers do not read tasks.md, the plan 
   assert.equal(script(root, 'brief', 'demo', 'unknown').status, 2);
 });
 
+test('The prompt describes the evidence', () => {
+  const root = project();
+  const brief = script(root, 'brief', 'demo', 'design').stdout;
+  const prompt = readFileSync(join(PACK, 'prompts', 'egm-review.md'), 'utf8');
+
+  for (const field of ['confidence', 'evidence', 'failure']) assert.match(brief, new RegExp(`\\b${field}\\b`), `brief lacks ${field}`);
+  for (const word of ['confidence', 'verified', 'inferred', 'unsourced', 'evidence', 'path', 'lines', 'quote', '20 characters']) assert.match(prompt, new RegExp(`\\b${word}\\b`), `prompt lacks ${word}`);
+  assert.match(prompt, /Blocker[^\n]*\bfailure\b|\bfailure\b[^\n]*Blocker/, 'prompt does not tie failure to a Blocker');
+});
+
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
   const root = project();
   for (const version of ['0.1.0', '0.10.0', '0.9.2']) mkdirSync(join(root, 'cfg', 'plugins', 'cache', 'egm', 'egm', version, 'agents'), { recursive: true });

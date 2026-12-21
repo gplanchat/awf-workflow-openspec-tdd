@@ -12,8 +12,8 @@
 
 ## 1. Evidence of a finding (D1)
 
-- [ ] 1.1 Describe `confidence`, `evidence` and `failure` in the reviewer brief and the prompt: `prompts/egm-review.md` takes the JSON example, the table of the three levels, the sentence that an absent or unknown `confidence` counts as `inferred`, the 20-character minimum and the rule on `failure` from design D1; `egm-review.sh brief` names the three fields in its line on the Output Format; `skills/egm-reviewer/SKILL.md` gains the Job line of D1
-  - [ ] 1.1.1 [ts] [functional] In `scripts/egm-review.test.mts`, `brief` prints `confidence`, `evidence` and `failure`, and `prompts/egm-review.md` holds `verified`, `inferred`, `unsourced`, `quote`, `20 characters` and `failure`; then change `egm-review.sh brief`, the prompt and the skill
+- [x] 1.1 Describe `confidence`, `evidence` and `failure` in the reviewer brief and the prompt: `prompts/egm-review.md` takes the JSON example, the table of the three levels, the sentence that an absent or unknown `confidence` counts as `inferred`, the 20-character minimum and the rule on `failure` from design D1; `egm-review.sh brief` names the three fields in its line on the Output Format; `skills/egm-reviewer/SKILL.md` gains the Job line of D1
+  - [x] 1.1.1 [ts] [functional] In `scripts/egm-review.test.mts`, `brief` prints `confidence`, `evidence` and `failure`, and `prompts/egm-review.md` holds `verified`, `inferred`, `unsourced`, `quote`, `20 characters` and `failure`; then change `egm-review.sh brief`, the prompt and the skill
 
 ## 2. Checks of `save` (D2)
 

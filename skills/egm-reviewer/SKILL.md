@@ -16,6 +16,8 @@ rules of the pack.
   your role asks for it.
 - Report each finding with its severity (Blocker, Major or Nit, as the persona defines them), its scope (a file and its
   lines, or a subsystem), the flaw or gap, and what to change.
+- Give each finding its confidence and evidence, as the prompt describes; a Blocker without a verified quote and a
+  failure case is reported as a Major.
 
 ## Constraints
 
