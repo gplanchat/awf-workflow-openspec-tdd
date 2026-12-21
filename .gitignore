@@ -2,3 +2,5 @@
 awf-workflow-*.tar.gz
 checksums.txt
 .awf/status/
+reports/
+.awf/workflow-packs/

@@ -1,0 +1,44 @@
+# .awf/languages.yaml: registry of the openspec-tdd pack repository
+# The tests are TypeScript files under scripts/, run by node --test (Node 24).
+# The repository has no package.json: node --test is the only review tool.
+ts:
+  workflow: tdd-slice-ts
+  strong_keywords:
+    - '\.test\.mts\b'
+    - '\bnode --test\b'
+  keywords:
+    - '\bscripts?/'
+    - '\bworkflows?/'
+    - '\.sh\b'
+  group_keywords:
+    - '\bscripts?\b'
+    - '\bworkflows?\b'
+  dir: .
+  tests:
+    - '^scripts/.*\.test\.mts$'
+  levels:
+    unit: '\.unit\.test\.mts$'
+    functional: '^scripts/.*\.test\.mts$'
+    integration: '\.integration\.test\.mts$'
+  test: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit.xml scripts/*.test.mts
+  review: node --test scripts/*.test.mts
+  report: reports/gate-red.xml
+  red: node --test --test-reporter=junit --test-reporter-destination={report} {files}
+  strip: ''
+  checks:
+    nodetest: node --test scripts/*.test.mts
+  last: nodetest
+  review_steps: [nodetest]
+  merge_checks:
+    nodetest: make test
+  suite_report: reports/junit.xml
+docs:
+  workflow: free-task
+  keywords:
+    - '^\W*(readme|documentation|adr)\b'
+outillage:
+  workflow: free-task
+  keywords:
+    - '\bmanifest\.yaml\b'
+    - '\bplugin\.json\b'
+    - '\bversion\b'
