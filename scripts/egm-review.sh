@@ -12,7 +12,8 @@
 #   egm-review.sh decide <decision>         prints the decision: none, proceed, revise or abandon; exit 2 otherwise
 #   egm-review.sh reviewers                 JSON list of the reviewers, in the order of the EGM stages
 #   egm-review.sh brief <change> <reviewer> prints the instructions of one reviewer: the text of its persona and of its
-#                                           standard, and the files of the change to read
+#                                           standard, and the files of the change to read; in round 2, the findings
+#                                           recorded in egm-review.json and the diff of the change since round 1
 #   egm-review.sh save <reviewer>           reads the reviewer's JSON on stdin into .awf/status/egm/<reviewer>.json;
 #                                           exit 30 when it is not {"findings":[{severity,scope,finding,recommendation}]}
 #   egm-review.sh report <change> <run>     writes .awf/status/egm/review.md and .awf/status/flow-review.json;
@@ -202,6 +203,20 @@ op_brief() {
     feature) printf '\nThese files form the feature specification; tasks.md, the implementation plan, is out of scope.\n' ;;
     plan) printf '\nReview the implementation plan, tasks.md, against the design and the code of the repository.\n' ;;
   esac
+  [[ $(cat "$status_dir/round" 2>/dev/null) == 2 ]] || return 0
+  # Round 2: the findings recorded in the change, never .awf/status/egm/, which holds the answers of the current round.
+  local json=openspec/changes/$change/egm-review.json commit files
+  printf '\nFindings of round 1\n\n'
+  jq -c '.findings // []' "$json" 2>/dev/null | format_findings
+  printf '\nA finding that round 1 raised and the fixes addressed is not raised again, unless the fix itself is wrong.\n'
+  printf '\nChanges since round 1\n\n'
+  commit=$(jq -r '.rounds[-1].commit // empty' "$json" 2>/dev/null)
+  if [[ -z $commit ]] || ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
+    printf 'The commit of round 1 is not in this clone: no diff.\n'
+    return 0
+  fi
+  mapfile -t files < <(change_files "$change" all)
+  printf '```diff\n%s\n```\n' "$(git diff "$commit" -- "${files[@]}")"
 }
 
 op_save() {
@@ -350,6 +365,11 @@ op_decided() {
   record "$change" 'map(if .run == $run then .outcome = "'"$outcome"'" else . end)'
 }
 
+# format_findings: the JSON array of findings on stdin as Conventional Comments, one list item each.
+format_findings() {
+  jq -r '.[] | "- \(.label): \(.finding) Scope: \(.scope), reviewer \(.reviewer).\(if .recommendation != "" then " Recommendation: \(.recommendation)" else "" end)"'
+}
+
 op_findings() {
   local change=${1:-} which=${2:-blocking} findings recorded
   check_change "$change"
@@ -364,7 +384,7 @@ op_findings() {
   fi
   findings=$(jq -c --arg w "$which" '[.[] | select($w == "all" or .severity == "Blocker")]' <<<"$findings")
   [[ $(jq length <<<"$findings") -gt 0 ]] || die 3 "The EGM review of $change has no ${which/all/} finding to resolve."
-  jq -r '.[] | "- \(.label): \(.finding) Scope: \(.scope), reviewer \(.reviewer).\(if .recommendation != "" then " Recommendation: \(.recommendation)" else "" end)"' <<<"$findings"
+  format_findings <<<"$findings"
 }
 
 operation=${1:-}

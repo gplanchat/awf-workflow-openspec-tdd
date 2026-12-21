@@ -633,3 +633,78 @@ test('egm-review.sh root: the highest installed version of the plugin cache', ()
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout.trim(), /\/0\.10\.0$/);
 });
+
+// The brief of round 2: the findings of round 1 from egm-review.json, the rule, and the diff since the commit of round 1.
+const RULE = 'A finding that round 1 raised and the fixes addressed is not raised again, unless the fix itself is wrong.';
+const ROUND_1_FINDING = { reviewer: 'zoom-out', severity: 'Blocker', label: 'issue (blocking)', scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' };
+const ROUND_1_LINE = '- issue (blocking): The proposal does not say why. Scope: proposal.md:1, reviewer zoom-out. Recommendation: Add the motivation.';
+const FIX = 'The export reads the state of an order at the end of the period.';
+const NO_DIFF = 'The commit of round 1 is not in this clone: no diff.';
+/** A runProject() on docs/propose-demo whose round 1 was answered revise at `commit` (HEAD when absent), with an uncommitted edit of design.md and the round written by init. */
+function briefProject(round: string, commit?: string): string {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const rounds = [{ round: 1, commit: commit ?? git(root, 'rev-parse', 'HEAD'), run: 'r1', outcome: 'revise' }];
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'revise', findings: [ROUND_1_FINDING], rounds }));
+  writeFileSync(join(root, RECORDED[1]), `# EGM review\n\n${ROUND_1_LINE}\n`);
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), `# Design\n\n${FIX}\n`);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  writeFileSync(join(root, ROUND), `${round}\n`);
+  return root;
+}
+function briefOf(root: string): string {
+  const run = script(root, 'brief', 'demo', 'design');
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+test('Round 2 with uncommitted fixes', () => {
+  const brief = briefOf(briefProject('2'));
+
+  assert.match(brief, /\nFindings of round 1\n/);
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.ok(brief.includes(RULE), `no rule in:\n${brief}`);
+  assert.match(brief, /\nChanges since round 1\n/);
+  assert.match(brief, /^```/m, 'the diff is in a fenced block');
+  assert.ok(brief.includes(`+${FIX}`), `no uncommitted edit of design.md in:\n${brief}`);
+  assert.doesNotMatch(brief, /egm-review\.(json|md)/);
+});
+
+test('The answers of the current round stay out', () => {
+  const root = briefProject('2');
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), JSON.stringify({ findings: [{ severity: 'Blocker', scope: 'design.md:3', finding: 'A finding of the current round.', recommendation: 'Leave it out.' }] }));
+  const brief = briefOf(root);
+
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.doesNotMatch(brief, /A finding of the current round\./);
+});
+
+test('Round 1', () => {
+  const brief = briefOf(briefProject('1'));
+
+  assert.doesNotMatch(brief, /Findings of round 1/);
+  assert.doesNotMatch(brief, /Changes since round 1/);
+  assert.ok(!brief.includes(ROUND_1_LINE));
+  assert.ok(!brief.includes(FIX));
+});
+
+test('brief of round 2: a commit of round 1 that is not in the clone gives the sentence and no diff', () => {
+  const brief = briefOf(briefProject('2', 'f'.repeat(40)));
+
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.ok(brief.includes(NO_DIFF), `no sentence in:\n${brief}`);
+  assert.doesNotMatch(brief, /^```/m);
+  assert.ok(!brief.includes(FIX));
+});
+
+test('findings all prints the same lines as before, and the brief of round 2 the same lines', () => {
+  const root = briefProject('2');
+  const nit = { reviewer: 'style', severity: 'Nit', label: 'nitpick (non-blocking)', scope: 'tasks.md', finding: 'Terse task.', recommendation: '' };
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'revise', findings: [ROUND_1_FINDING, nit], rounds: [{ round: 1, commit: git(root, 'rev-parse', 'HEAD'), run: 'r1', outcome: 'revise' }] }));
+  const lines = [ROUND_1_LINE, '- nitpick (non-blocking): Terse task. Scope: tasks.md, reviewer style.'];
+
+  const all = script(root, 'findings', 'demo', 'all');
+  assert.equal(all.status, 0, all.stderr);
+  assert.equal(all.stdout, `${lines.join('\n')}\n`);
+  assert.ok(briefOf(root).includes(`${lines.join('\n')}\n`), 'the brief prints the lines of findings all');
+});
