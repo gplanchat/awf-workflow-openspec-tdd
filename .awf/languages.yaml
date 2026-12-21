@@ -23,7 +23,9 @@ ts:
   test: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit.xml scripts/*.test.mts
   review: node --test scripts/*.test.mts
   report: reports/gate-red.xml
-  red: node --test --test-reporter=junit --test-reporter-destination={report} {files}
+  # node --test writes the totals of its JUnit report in comments; the gate reads them from the attributes of
+  # <testsuites>, so the command copies them there.
+  red: 'node --test --test-reporter=junit --test-reporter-destination={report} {files}; s=$?; t=$(grep -oE "<!-- tests [0-9]+" {report} | tr -dc 0-9); f=$(grep -oE "<!-- fail [0-9]+" {report} | tr -dc 0-9); sed -i "0,/<testsuites>/s//<testsuites tests=\"$t\" failures=\"$f\" errors=\"0\">/" {report}; exit $s'
   strip: ''
   checks:
     nodetest: node --test scripts/*.test.mts
