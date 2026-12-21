@@ -2,7 +2,7 @@
 
 ## Definition of Done
 
-- [ ] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
+- [x] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
 - [x] D2 The README describes leads, downgrades, the rounds, the two terminal states and the recording in every mode. Verified by: `grep -q 'note (lead)' README.md && grep -q 'rounds' README.md && grep -q 'init_stopped' README.md && grep -q 'decided_stopped' README.md`
 - [x] D3 The main specs hold the requirements of the deltas. Verified by: `bash scripts/flow.sh gate synced feat-review-convergence`
 - [x] D4 The EGM review tests pass. Verified by: `node --test scripts/egm-review.test.mts`
