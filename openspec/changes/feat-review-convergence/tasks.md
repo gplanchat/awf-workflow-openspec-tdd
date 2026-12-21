@@ -3,12 +3,12 @@
 ## Definition of Done
 
 - [ ] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
-- [ ] D2 The README describes leads, downgrades, the rounds, the two terminal states and the recording in every mode. Verified by: `grep -q 'note (lead)' README.md && grep -q 'rounds' README.md && grep -q 'init_stopped' README.md && grep -q 'decided_stopped' README.md`
-- [ ] D3 The main specs hold the requirements of the deltas. Verified by: `bash scripts/flow.sh gate synced feat-review-convergence`
-- [ ] D4 The EGM review tests pass. Verified by: `node --test scripts/egm-review.test.mts`
-- [ ] D5 The plugin tests pass. Verified by: `node --test scripts/claude-plugin.test.mts`
-- [ ] D6 The whole suite passes. Verified by: `make test`
-- [ ] D7 The pack is 0.14.0 and the plugin flow 0.8.0. Verified by: `grep -q '^version: "0.14.0"' manifest.yaml && grep -q '^PACK_VERSION=0.14.0' claude-plugin/scripts/setup.sh && grep -q '"version": "0.8.0"' claude-plugin/.claude-plugin/plugin.json`
+- [x] D2 The README describes leads, downgrades, the rounds, the two terminal states and the recording in every mode. Verified by: `grep -q 'note (lead)' README.md && grep -q 'rounds' README.md && grep -q 'init_stopped' README.md && grep -q 'decided_stopped' README.md`
+- [x] D3 The main specs hold the requirements of the deltas. Verified by: `bash scripts/flow.sh gate synced feat-review-convergence`
+- [x] D4 The EGM review tests pass. Verified by: `node --test scripts/egm-review.test.mts`
+- [x] D5 The plugin tests pass. Verified by: `node --test scripts/claude-plugin.test.mts`
+- [x] D6 The whole suite passes. Verified by: `make test`
+- [x] D7 The pack is 0.14.0 and the plugin flow 0.8.0. Verified by: `grep -q '^version: "0.14.0"' manifest.yaml && grep -q '^PACK_VERSION=0.14.0' claude-plugin/scripts/setup.sh && grep -q '"version": "0.8.0"' claude-plugin/.claude-plugin/plugin.json`
 
 ## 1. Evidence of a finding (D1)
 
