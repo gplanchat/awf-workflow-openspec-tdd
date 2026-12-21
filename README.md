@@ -337,7 +337,31 @@ awf run openspec-tdd/flow-review --input change=<change>
 The findings go to `.awf/status/egm/review.md`, and the status to `.awf/status/flow-review.json`. The report writes each
 finding as a [Conventional Comment](https://conventionalcomments.org/): a Blocker is an `issue (blocking)`, a Major an
 `issue (non-blocking)` and a Nit a `nitpick (non-blocking)`, followed by its scope, its reviewer and the recommendation.
-`flow-review.json` keeps the EGM counts `blockers`, `majors` and `nits`. Without a Blocker,
+
+Each finding gives its `confidence` and its `evidence`. With `verified`, `evidence` holds the `path` of a file of the
+repository, its `lines` and an exact `quote` of at least 20 characters; with `inferred`, the reasoning goes in the
+finding; with `unsourced`, the finding has no evidence. A `confidence` that is absent or has another value counts as
+`inferred`. A Blocker also gives `failure`, the case that goes wrong. `egm-review.sh save` checks each answer before it
+stores it in `.awf/status/egm/<reviewer>.json`, and stops at the first rule that applies:
+
+1. An `unsourced` finding becomes a lead (severity `Lead`, with `"lead": {"from": <severity>}`), whatever its
+   severity.
+2. A Blocker that is not `verified` becomes a Major with the reason `no verified evidence`; a `verified` Blocker
+   without a non-empty `failure` becomes a Major with the reason `no failure case`.
+3. For a `verified` finding, `save` removes `*` and backticks and collapses white space in the quote and in the file,
+   then searches the quote in the whole file. A quote under 20 characters once normalised gives `quote too short`. A
+   missing file, a quote absent from the file, `evidence` without a string `path` and `quote`, and a path that is
+   absolute, holds `..`, starts with `.awf/` or matches `openspec/changes/*/egm-review.*` give `quote not found`. A
+   Blocker then becomes a Major; a Major or a Nit keeps its severity and gets `confidence` `inferred`.
+
+A downgraded Major carries `"downgraded": {"from": "Blocker", "reason": <reason>}`, and the report appends
+`Downgraded from Blocker: <reason>.` to its scope line. The report lists the leads in a section `Leads` after `Nit`,
+with the label `note (lead)`; a lead never counts as a Blocker, a Major or a Nit, and `findings <change> blocking`
+leaves it out.
+
+`flow-review.json` keeps the EGM counts `blockers` (the Blockers left after the checks of `save`), `majors` and `nits`,
+`leads` (the number of leads), `downgraded` (the number of downgraded findings), `round` (the review round, 1 or 2) and
+`commit` (the `HEAD` the round reviewed). Without a Blocker,
 the workflow succeeds. With one, the `ask` operation of the command contract puts the question to a person, and the
 run stops in its terminal state `waiting`. The default `ask` prints the question and the line that answers it:
 
