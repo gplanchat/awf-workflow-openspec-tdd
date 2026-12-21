@@ -24,7 +24,7 @@ if [[ -n \${FAKE_STDERR:-} ]]; then printf '%s\\n' "$FAKE_STDERR" >&2; exit 1; f
 if [[ -n \${FAKE_FINDINGS:-} ]]; then printf '%s\\n' "$FAKE_FINDINGS"; else echo '{"findings":[]}'; fi
 `;
 
-const BLOCKER = '{"findings":[{"severity":"Blocker","scope":"proposal.md:1","finding":"The proposal does not say why.","recommendation":"Add the motivation."},{"severity":"Nit","scope":"tasks.md","finding":"Terse task."}]}';
+const BLOCKER = '{"findings":[{"severity":"Blocker","confidence":"verified","evidence":{"path":"openspec/changes/demo/proposal.md","lines":"3","quote":"exports every order of the period"},"failure":"An order of the period is left out of the export.","scope":"proposal.md:1","finding":"The proposal does not say why.","recommendation":"Add the motivation."},{"severity":"Nit","scope":"tasks.md","finding":"Terse task."}]}';
 
 function project(): string {
   const root = mkdtempSync(join(work, 'p-'));
@@ -37,7 +37,7 @@ function project(): string {
   mkdirSync(join(root, 'egm', 'resources', 'document_standards'), { recursive: true });
   for (const persona of ['zoom_out', 'comprehension', 'design_critic', 'structural', 'style', 'implementation_readiness', 'codebase_details']) writeFileSync(join(root, 'egm', 'agents', `${persona}.md`), `---\nname: egm-${persona}\n---\n\nPERSONA ${persona}\n\n# Output Format\n\nPlain language.\n`);
   for (const standard of ['zoom-out-standard', 'feature-spec-standard', 'implementation-readiness-standard']) writeFileSync(join(root, 'egm', 'resources', 'document_standards', `${standard}.md`), `STANDARD ${standard}\n`);
-  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo\n');
+  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo\n\nThe demo change exports every order of the period.\n');
   writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n');
   writeFileSync(join(root, 'openspec/changes/demo/tasks.md'), '- [ ] 1.1 Do it\n');
   writeFileSync(join(root, 'openspec/changes/demo/specs/cap/spec.md'), '# Spec\n');
@@ -72,7 +72,7 @@ function runProject(): string {
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
   git(root, 'switch', '-q', '-c', 'docs/propose-demo');
-  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo, drafted\n');
+  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo, drafted\n\nThe demo change exports every order of the period.\n');
   git(root, 'commit', '-q', '-am', 'draft');
   git(root, 'switch', '-q', 'main');
   return root;
@@ -140,15 +140,6 @@ test('run mode: a change reviewed on main is not recorded there, and says why', 
   assert.equal(report.status, 10);
   assert.match(report.stderr, /not recorded in the change on main/);
   assert.equal(git(root, 'rev-parse', 'HEAD'), mainBefore);
-});
-
-test('outside a run, report records nothing in the change', () => {
-  const root = runProject();
-  git(root, 'switch', '-q', 'docs/propose-demo');
-  for (const reviewer of ['zoom-out']) assert.equal(spawnSync('bash', [SCRIPT, 'save', reviewer], { cwd: root, input: BLOCKER, encoding: 'utf8', env: env(root) }).status, 0);
-  script(root, 'report', 'demo', 'run-1');
-  assert.equal(existsSync(join(root, 'openspec/changes/demo/egm-review.json')), false);
-  assert.equal(git(root, 'log', '-1', '--format=%s'), 'draft');
 });
 
 test('findings: the Blockers or all findings as Conventional Comments, from .awf/status/egm/ or the recorded review; exit 2 without a review, 3 without a match', () => {
@@ -311,6 +302,329 @@ test('egm-review.sh brief: the feature reviewers do not read tasks.md, the plan 
   assert.equal(script(root, 'brief', 'demo', 'unknown').status, 2);
 });
 
+test('The prompt describes the evidence', () => {
+  const root = project();
+  const brief = script(root, 'brief', 'demo', 'design').stdout;
+  const prompt = readFileSync(join(PACK, 'prompts', 'egm-review.md'), 'utf8');
+
+  for (const field of ['confidence', 'evidence', 'failure']) assert.match(brief, new RegExp(`\\b${field}\\b`), `brief lacks ${field}`);
+  for (const word of ['confidence', 'verified', 'inferred', 'unsourced', 'evidence', 'path', 'lines', 'quote', '20 characters']) assert.match(prompt, new RegExp(`\\b${word}\\b`), `prompt lacks ${word}`);
+  assert.match(prompt, /Blocker[^\n]*\bfailure\b|\bfailure\b[^\n]*Blocker/, 'prompt does not tie failure to a Blocker');
+});
+
+// The checks of save: one finding saved for zoom-out, read back from .awf/status/egm/zoom-out.json.
+type Finding = Record<string, unknown>;
+const QUOTE = 'exports every order of the period';
+const PROPOSAL = 'openspec/changes/demo/proposal.md';
+const verifiedBlocker = (evidence: unknown, extra: Finding = {}): Finding => ({ severity: 'Blocker', confidence: 'verified', evidence, failure: 'An order of the period is left out of the export.', scope: 'proposal.md:3', finding: 'The export misses orders.', recommendation: 'Name the orders.', ...extra });
+function saveOne(root: string, finding: Finding) {
+  const result = spawnSync('bash', [SCRIPT, 'save', 'zoom-out'], { cwd: root, encoding: 'utf8', input: JSON.stringify({ findings: [finding] }), env: env(root) });
+  const file = join(root, '.awf/status/egm/zoom-out.json');
+  const stored = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).findings[0] as Finding) : null;
+  return { status: result.status, stderr: result.stderr, stored };
+}
+const downgraded = (given: Finding, reason: string): Finding => ({ ...given, severity: 'Major', downgraded: { from: 'Blocker', reason } });
+
+test('The quote is found at other lines', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '10', quote: QUOTE });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, given);
+});
+
+test('White space differs', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n\nThe design exports every\norder of  the period.\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/design.md', lines: '3-4', quote: 'exports  every order\tof the\nperiod' });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('A quote that starts with a task box', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/tasks.md'), '- [ ] 1.1 Export every order of the period\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/tasks.md', lines: '1', quote: '- [ ] 1.1 Export every order of the period' });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('A quote with Markdown markup', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n\nThe design exports **every** order of the `period`.\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/design.md', lines: '3', quote: QUOTE });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('The quote is not in the file', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('The file does not exist', () => {
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/absent.md', lines: '3', quote: QUOTE });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('A path that leaves the repository', () => {
+  const root = project();
+  writeFileSync(join(root, '..', 'outside.md'), `The outside file ${QUOTE}.\n`);
+  const given = verifiedBlocker({ path: '../outside.md', lines: '1', quote: QUOTE });
+  const run = saveOne(root, given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('A quote taken from the recorded review', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/egm-review.md'), `# EGM review\n\nThe change ${QUOTE}.\n`);
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/egm-review.md', lines: '3', quote: QUOTE });
+  const run = saveOne(root, given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('Evidence that is not an object', () => {
+  const given = verifiedBlocker('see the proposal');
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('The quote is too short', () => {
+  const quote = 'exports every order';
+  assert.equal(quote.length, 19);
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'quote too short'));
+});
+
+test('An inferred Blocker', () => {
+  const given = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A Blocker with an unknown confidence', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE }, { confidence: 'high' });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A Blocker in the old shape', () => {
+  const given: Finding = { severity: 'Blocker', scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' };
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A verified Blocker without failure', () => {
+  const { failure, ...given } = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE });
+  void failure;
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no failure case'));
+});
+
+test('A verified Major whose quote is absent', () => {
+  const { failure, ...rest } = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' });
+  void failure;
+  const given = { ...rest, severity: 'Major' };
+  assert.deepEqual(saveOne(project(), given).stored, { ...given, confidence: 'inferred' });
+});
+
+test('An unsourced Blocker', () => {
+  const given = verifiedBlocker('No direct evidence found', { confidence: 'unsourced' });
+  assert.deepEqual(saveOne(project(), given).stored, { ...given, severity: 'Lead', lead: { from: 'Blocker' } });
+});
+
+test('A Major without confidence', () => {
+  const given: Finding = { severity: 'Major', scope: 'design.md', finding: 'The design is vague.', recommendation: 'Be precise.' };
+  assert.deepEqual(saveOne(project(), given).stored, given);
+});
+
+// The report on stored findings: zoom-out answers with the given findings, the six other reviewers with none.
+const REVIEWER_NAMES = ['zoom-out', 'comprehension', 'design', 'structural', 'style', 'implementation-readiness', 'codebase-details'];
+function reportOn(root: string, findings: Finding[]) {
+  for (const reviewer of REVIEWER_NAMES) {
+    const input = JSON.stringify({ findings: reviewer === 'zoom-out' ? findings : [] });
+    const saved = spawnSync('bash', [SCRIPT, 'save', reviewer], { cwd: root, encoding: 'utf8', input, env: env(root) });
+    assert.equal(saved.status, 0, saved.stderr);
+  }
+  const run = script(root, 'report', 'demo', 'run-1');
+  const status = existsSync(join(root, '.awf/status/flow-review.json')) ? (JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8')) as Record<string, unknown>) : null;
+  const review = existsSync(join(root, '.awf/status/egm/review.md')) ? readFileSync(join(root, '.awf/status/egm/review.md'), 'utf8') : '';
+  return { status: run.status, stderr: run.stderr, report: status, review };
+}
+const lead = (finding: string): Finding => ({ ...verifiedBlocker('No direct evidence found', { confidence: 'unsourced' }), finding });
+
+test('A report with a lead and a downgrade', () => {
+  const absent = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' }, { finding: 'The export misses invoices.' });
+  const run = reportOn(project(), [lead('The export may miss refunds.'), absent]);
+
+  assert.equal(run.status, 0, run.stderr);
+  const nit = run.review.indexOf('\n## Nit\n');
+  const leads = run.review.indexOf('\n## Leads\n');
+  assert.ok(nit >= 0 && leads > nit, `no section Leads after Nit in:\n${run.review}`);
+  assert.match(run.review.slice(leads), /- \*\*note \(lead\):\*\* The export may miss refunds\./);
+  assert.match(run.review, /- \*\*issue \(non-blocking\):\*\* The export misses invoices\.\n {2}Scope: `proposal\.md:3`, reviewer zoom-out\. Downgraded from Blocker: quote not found\./);
+});
+
+test('Leads stay out of the counts', () => {
+  const inferred = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  const run = reportOn(project(), [verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE }), lead('First lead.'), lead('Second lead.'), inferred]);
+
+  assert.equal(run.status, 10, run.stderr);
+  assert.match(run.review, /Blockers: 1, Majors: 1, Nits: 0\./);
+  assert.deepEqual(
+    { blockers: run.report?.blockers, majors: run.report?.majors, leads: run.report?.leads, downgraded: run.report?.downgraded, round: run.report?.round, status: run.report?.status },
+    { blockers: 1, majors: 1, leads: 2, downgraded: 1, round: 1, status: 'waiting' },
+  );
+});
+
+test('Every Blocker downgraded', () => {
+  const inferred = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  const run = reportOn(project(), [inferred, { ...inferred, finding: 'A second Blocker.' }]);
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(
+    { blockers: run.report?.blockers, majors: run.report?.majors, downgraded: run.report?.downgraded, leads: run.report?.leads, status: run.report?.status },
+    { blockers: 0, majors: 2, downgraded: 2, leads: 0, status: 'clean' },
+  );
+});
+
+test('A lead marked Blocker by its reviewer', () => {
+  const root = project();
+  assert.equal(reportOn(root, [lead('The export may miss refunds.')]).status, 0);
+
+  const blocking = script(root, 'findings', 'demo', 'blocking');
+  assert.equal(blocking.status, 3, blocking.stdout);
+  const all = script(root, 'findings', 'demo', 'all');
+  assert.equal(all.status, 0, all.stderr);
+  assert.equal(all.stdout, '- note (lead): The export may miss refunds. Scope: proposal.md:3, reviewer zoom-out. Recommendation: Name the orders.\n');
+});
+
+// Where the review is recorded, and the history of its rounds in egm-review.json.
+const RECORDED = ['openspec/changes/demo/egm-review.json', 'openspec/changes/demo/egm-review.md'];
+const recordedIn = (root: string) => RECORDED.filter((file) => existsSync(join(root, file)));
+const readRecorded = (root: string) => JSON.parse(readFileSync(join(root, RECORDED[0]), 'utf8')) as { rounds?: Finding[] };
+const BLOCKING = () => [verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE })];
+
+test('Outside a git work tree, report writes nothing in the change', () => {
+  const root = project();
+  assert.equal(reportOn(root, BLOCKING()).status, 10);
+  assert.deepEqual(recordedIn(root), []);
+});
+
+test('A local run in the worktree of the change', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const head = git(root, 'rev-parse', 'HEAD');
+
+  const run = reportOn(root, BLOCKING());
+  assert.equal(run.status, 10, run.stderr);
+  assert.deepEqual(recordedIn(root), RECORDED);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), head, 'HEAD does not move');
+  assert.equal(git(root, 'branch', '--show-current'), 'docs/propose-demo');
+});
+
+test('A Susan run', () => {
+  const root = runProject();
+  assert.equal(runScript(root, ['init', 'demo']).status, 0);
+  saveAll(root);
+  assert.equal(runScript(root, ['report', 'demo', 'run-1']).status, 10);
+
+  assert.deepEqual(git(root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort(), RECORDED);
+  assert.equal(git(root, 'log', '-1', '--format=%s', 'HEAD~1'), 'draft');
+  const status = JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8'));
+  assert.deepEqual(readRecorded(root).rounds, [{ round: 1, commit: status.commit, run: 'run-1', outcome: 'waiting' }]);
+});
+
+test('The base branch', () => {
+  for (const susan of [false, true]) {
+    const root = runProject();
+    const head = git(root, 'rev-parse', 'HEAD');
+    for (const reviewer of REVIEWER_NAMES) assert.equal(runScript(root, ['save', reviewer], '{"findings":[]}').status, 0);
+    const run = susan ? runScript(root, ['report', 'demo', 'run-1']) : script(root, 'report', 'demo', 'run-1');
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(recordedIn(root), [], `files written on main, Susan run: ${susan}`);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head);
+  }
+});
+
+test('A round answered revise', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  assert.equal(reportOn(root, BLOCKING()).status, 10);
+  const decided = script(root, 'decided', 'demo', 'run-1', 'revise');
+  assert.equal(decided.status, 0, decided.stderr);
+
+  const status = JSON.parse(readFileSync(join(root, '.awf/status/flow-review.json'), 'utf8'));
+  assert.equal(status.commit, git(root, 'rev-parse', 'HEAD'));
+  assert.deepEqual(readRecorded(root).rounds, [{ round: 1, commit: status.commit, run: 'run-1', outcome: 'revise' }]);
+});
+
+test('A rewrite keeps the history', () => {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const history = [
+    { round: 1, commit: 'a'.repeat(40), run: 'r1', outcome: 'revise' },
+    { round: 2, commit: 'b'.repeat(40), run: 'r2', outcome: 'accepted' },
+  ];
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'accepted', findings: [], rounds: history }));
+
+  const run = reportOn(root, BLOCKING());
+  assert.equal(run.status, 10, run.stderr);
+  assert.deepEqual(readRecorded(root).rounds, [...history, { round: run.report?.round, commit: run.report?.commit, run: 'run-1', outcome: 'waiting' }]);
+});
+
+// The round that init starts, from the last entry of rounds in egm-review.json.
+const ROUND = '.awf/status/egm/round';
+/** A runProject() on `branch`, with egm-review.json holding `rounds` (no file for undefined, no field for null). */
+function roundsProject(branch: string, rounds?: Finding[] | null): string {
+  const root = runProject();
+  if (branch !== 'main') git(root, 'switch', '-q', branch);
+  if (rounds !== undefined) writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'waiting', findings: [], ...(rounds === null ? {} : { rounds }) }));
+  return root;
+}
+const entry = (round: number, run: string, outcome: string): Finding => ({ round, commit: 'a'.repeat(40), run, outcome });
+function initRound(root: string): string {
+  const run = script(root, 'init', 'demo');
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(existsSync(join(root, ROUND)), `init writes no ${ROUND}`);
+  return readFileSync(join(root, ROUND), 'utf8').trim();
+}
+
+test('After a revise', () => {
+  assert.equal(initRound(roundsProject('docs/propose-demo', [entry(1, 'r1', 'revise')])), '2');
+});
+
+test('After a clean or accepted round', () => {
+  for (const outcome of ['clean', 'accepted']) {
+    assert.equal(initRound(roundsProject('docs/propose-demo', [entry(1, 'r0', 'revise'), entry(2, 'r1', outcome)])), '1', outcome);
+  }
+});
+
+test('Without history', () => {
+  for (const rounds of [undefined, null]) {
+    assert.equal(initRound(roundsProject('docs/propose-demo', rounds)), '1', rounds === undefined ? 'no file' : 'no rounds');
+  }
+});
+
+test('A new run on a waiting round', () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'waiting')]);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), '{"findings":[]}');
+  writeFileSync(join(root, ROUND), '1\n');
+
+  const run = script(root, 'init', 'demo');
+  assert.equal(run.status, 4, run.stderr);
+  assert.match(run.stderr, /awf resume r1 --from check --input egm_decision=/);
+  assert.match(run.stderr, /delete rounds from openspec\/changes\/demo\/egm-review\.json/);
+  assert.deepEqual(readdirSync(join(root, '.awf/status/egm')).sort(), ['round', 'zoom-out.json']);
+});
+
+test('On the base branch', () => {
+  for (const outcome of ['revise', 'waiting']) {
+    const root = roundsProject('main', [entry(1, 'r1', outcome)]);
+    assert.equal(initRound(root), '1', outcome);
+  }
+});
+
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
   const root = project();
   for (const version of ['0.1.0', '0.10.0', '0.9.2']) mkdirSync(join(root, 'cfg', 'plugins', 'cache', 'egm', 'egm', version, 'agents'), { recursive: true });
@@ -318,4 +632,172 @@ test('egm-review.sh root: the highest installed version of the plugin cache', ()
 
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout.trim(), /\/0\.10\.0$/);
+});
+
+// The brief of round 2: the findings of round 1 from egm-review.json, the rule, and the diff since the commit of round 1.
+const RULE = 'A finding that round 1 raised and the fixes addressed is not raised again, unless the fix itself is wrong.';
+const ROUND_1_FINDING = { reviewer: 'zoom-out', severity: 'Blocker', label: 'issue (blocking)', scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' };
+const ROUND_1_LINE = '- issue (blocking): The proposal does not say why. Scope: proposal.md:1, reviewer zoom-out. Recommendation: Add the motivation.';
+const FIX = 'The export reads the state of an order at the end of the period.';
+const NO_DIFF = 'The commit of round 1 is not in this clone: no diff.';
+/** A runProject() on docs/propose-demo whose round 1 was answered revise at `commit` (HEAD when absent), with an uncommitted edit of design.md and the round written by init. */
+function briefProject(round: string, commit?: string): string {
+  const root = runProject();
+  git(root, 'switch', '-q', 'docs/propose-demo');
+  const rounds = [{ round: 1, commit: commit ?? git(root, 'rev-parse', 'HEAD'), run: 'r1', outcome: 'revise' }];
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'revise', findings: [ROUND_1_FINDING], rounds }));
+  writeFileSync(join(root, RECORDED[1]), `# EGM review\n\n${ROUND_1_LINE}\n`);
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), `# Design\n\n${FIX}\n`);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  writeFileSync(join(root, ROUND), `${round}\n`);
+  return root;
+}
+function briefOf(root: string): string {
+  const run = script(root, 'brief', 'demo', 'design');
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+test('Round 2 with uncommitted fixes', () => {
+  const brief = briefOf(briefProject('2'));
+
+  assert.match(brief, /\nFindings of round 1\n/);
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.ok(brief.includes(RULE), `no rule in:\n${brief}`);
+  assert.match(brief, /\nChanges since round 1\n/);
+  assert.match(brief, /^```/m, 'the diff is in a fenced block');
+  assert.ok(brief.includes(`+${FIX}`), `no uncommitted edit of design.md in:\n${brief}`);
+  assert.doesNotMatch(brief, /egm-review\.(json|md)/);
+});
+
+test('The answers of the current round stay out', () => {
+  const root = briefProject('2');
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), JSON.stringify({ findings: [{ severity: 'Blocker', scope: 'design.md:3', finding: 'A finding of the current round.', recommendation: 'Leave it out.' }] }));
+  const brief = briefOf(root);
+
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.doesNotMatch(brief, /A finding of the current round\./);
+});
+
+test('Round 1', () => {
+  const brief = briefOf(briefProject('1'));
+
+  assert.doesNotMatch(brief, /Findings of round 1/);
+  assert.doesNotMatch(brief, /Changes since round 1/);
+  assert.ok(!brief.includes(ROUND_1_LINE));
+  assert.ok(!brief.includes(FIX));
+});
+
+test('brief of round 2: a commit of round 1 that is not in the clone gives the sentence and no diff', () => {
+  const brief = briefOf(briefProject('2', 'f'.repeat(40)));
+
+  assert.ok(brief.includes(ROUND_1_LINE), `no finding of round 1 in:\n${brief}`);
+  assert.ok(brief.includes(NO_DIFF), `no sentence in:\n${brief}`);
+  assert.doesNotMatch(brief, /^```/m);
+  assert.ok(!brief.includes(FIX));
+});
+
+test('findings all prints the same lines as before, and the brief of round 2 the same lines', () => {
+  const root = briefProject('2');
+  const nit = { reviewer: 'style', severity: 'Nit', label: 'nitpick (non-blocking)', scope: 'tasks.md', finding: 'Terse task.', recommendation: '' };
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'revise', findings: [ROUND_1_FINDING, nit], rounds: [{ round: 1, commit: git(root, 'rev-parse', 'HEAD'), run: 'r1', outcome: 'revise' }] }));
+  const lines = [ROUND_1_LINE, '- nitpick (non-blocking): Terse task. Scope: tasks.md, reviewer style.'];
+
+  const all = script(root, 'findings', 'demo', 'all');
+  assert.equal(all.status, 0, all.stderr);
+  assert.equal(all.stdout, `${lines.join('\n')}\n`);
+  assert.ok(briefOf(root).includes(`${lines.join('\n')}\n`), 'the brief prints the lines of findings all');
+});
+
+// The answers of round 2, and a resume of a round that is no longer the last one.
+/** A roundsProject() on docs/propose-demo with .awf/status/egm/round holding `round` (no file for undefined). */
+function answerProject(rounds: Finding[], round?: string): string {
+  const root = roundsProject('docs/propose-demo', rounds);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  if (round !== undefined) writeFileSync(join(root, ROUND), `${round}\n`);
+  return root;
+}
+
+test('The question of round 2', () => {
+  const root = answerProject([entry(1, 'r1', 'revise')], '2');
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), JSON.stringify({ findings: BLOCKING() }));
+
+  const run = script(root, 'ask', 'demo', 'r2');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^Options: proceed, abandon$/m);
+  assert.doesNotMatch(run.stdout, /recommended/);
+});
+
+test('Revise in round 2', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')], '2');
+
+  const run = script(root, 'decided', 'demo', 'r2', 'revise');
+  assert.equal(run.status, 4, run.stderr);
+  for (const word of ['demo', 'proceed', 'abandon']) assert.match(run.stderr, new RegExp(`\\b${word}\\b`), word);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
+});
+
+test('Revise in round 2 in a fresh clone: the round comes from the entry of the run', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')]);
+
+  const run = script(root, 'decided', 'demo', 'r2', 'revise');
+  assert.equal(run.status, 4, run.stderr);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
+});
+
+test('A stale resume', () => {
+  const root = answerProject([entry(1, 'r1', 'revise'), entry(2, 'r2', 'waiting')], '2');
+  const status = join(root, '.awf/status/flow-review.json');
+  writeFileSync(status, JSON.stringify({ change: 'demo', run: 'r2', commit: 'a'.repeat(40), round: 2, status: 'waiting' }));
+  const before = [readFileSync(status), readFileSync(join(root, RECORDED[0]))];
+
+  const run = script(root, 'decided', 'demo', 'r1', 'proceed');
+  assert.equal(run.status, 4, run.stderr);
+  assert.deepEqual([readFileSync(status), readFileSync(join(root, RECORDED[0]))], before);
+});
+
+// The routes of flow-review run by awf: the terminal states init_stopped and decided_stopped, and rounds across a resume.
+const INFERRED = JSON.stringify({ findings: [{ severity: 'Blocker', confidence: 'inferred', evidence: { path: 'openspec/changes/demo/proposal.md' }, scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' }] });
+
+test('flow-review: every Blocker downgraded by save, the run ends in done with status clean', { skip: !available }, () => {
+  const run = awf(project(), ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: INFERRED });
+
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual({ status: run.report?.status, blockers: run.report?.blockers, downgraded: run.report?.downgraded }, { status: 'clean', blockers: 0, downgraded: 7 });
+});
+
+test('flow-review: a new run on a waiting round ends in init_stopped with the resume line of that round', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'waiting')]);
+  const run = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+
+  assert.equal(run.status, 3, run.output);
+  assert.match(run.output, /terminal failure state: init_stopped/);
+  assert.match(run.output, /awf resume r1 --from check --input egm_decision=/);
+  assert.equal(run.prompts, '', 'no reviewer runs');
+});
+
+test('flow-review: a round answered revise leaves one entry of the first run with the outcome revise', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo');
+  const first = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+  assert.equal(first.report?.status, 'waiting', first.output);
+  const resumed = awf(root, ['resume', String(first.report?.run), '--from', 'check', '--input', 'egm_decision=revise']);
+
+  assert.match(resumed.output, /terminal failure state: declined/);
+  const rounds = readRecorded(root).rounds ?? [];
+  assert.equal(rounds.length, 1, JSON.stringify(rounds));
+  assert.deepEqual({ run: rounds[0]?.run, outcome: rounds[0]?.outcome }, { run: first.report?.run, outcome: 'revise' });
+});
+
+test('flow-review: revise in round 2 ends in decided_stopped with the message of decided', { skip: !available }, () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'revise')]);
+  const first = awf(root, ['run', 'flow-review', '--input', 'change=demo'], { FAKE_FINDINGS: BLOCKER });
+  assert.equal(first.status, 3, first.output);
+  assert.equal(first.report?.status, 'waiting');
+  assert.equal(first.report?.round, 2);
+  const resumed = awf(root, ['resume', String(first.report?.run), '--from', 'check', '--input', 'egm_decision=revise']);
+
+  assert.equal(resumed.status, 3, resumed.output);
+  assert.match(resumed.output, /terminal failure state: decided_stopped/);
+  assert.match(resumed.output, /The change demo is in its second review round after a revise\. Answer proceed to accept it with the remaining findings for a follow-up change, or abandon to drop or split it\./);
+  assert.equal(readRecorded(root).rounds?.at(-1)?.outcome, 'waiting');
 });

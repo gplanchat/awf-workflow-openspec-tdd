@@ -337,7 +337,31 @@ awf run openspec-tdd/flow-review --input change=<change>
 The findings go to `.awf/status/egm/review.md`, and the status to `.awf/status/flow-review.json`. The report writes each
 finding as a [Conventional Comment](https://conventionalcomments.org/): a Blocker is an `issue (blocking)`, a Major an
 `issue (non-blocking)` and a Nit a `nitpick (non-blocking)`, followed by its scope, its reviewer and the recommendation.
-`flow-review.json` keeps the EGM counts `blockers`, `majors` and `nits`. Without a Blocker,
+
+Each finding gives its `confidence` and its `evidence`. With `verified`, `evidence` holds the `path` of a file of the
+repository, its `lines` and an exact `quote` of at least 20 characters; with `inferred`, the reasoning goes in the
+finding; with `unsourced`, the finding has no evidence. A `confidence` that is absent or has another value counts as
+`inferred`. A Blocker also gives `failure`, the case that goes wrong. `egm-review.sh save` checks each answer before it
+stores it in `.awf/status/egm/<reviewer>.json`, and stops at the first rule that applies:
+
+1. An `unsourced` finding becomes a lead (severity `Lead`, with `"lead": {"from": <severity>}`), whatever its
+   severity.
+2. A Blocker that is not `verified` becomes a Major with the reason `no verified evidence`; a `verified` Blocker
+   without a non-empty `failure` becomes a Major with the reason `no failure case`.
+3. For a `verified` finding, `save` removes `*` and backticks and collapses white space in the quote and in the file,
+   then searches the quote in the whole file. A quote under 20 characters once normalised gives `quote too short`. A
+   missing file, a quote absent from the file, `evidence` without a string `path` and `quote`, and a path that is
+   absolute, holds `..`, starts with `.awf/` or matches `openspec/changes/*/egm-review.*` give `quote not found`. A
+   Blocker then becomes a Major; a Major or a Nit keeps its severity and gets `confidence` `inferred`.
+
+A downgraded Major carries `"downgraded": {"from": "Blocker", "reason": <reason>}`, and the report appends
+`Downgraded from Blocker: <reason>.` to its scope line. The report lists the leads in a section `Leads` after `Nit`,
+with the label `note (lead)`; a lead never counts as a Blocker, a Major or a Nit, and `findings <change> blocking`
+leaves it out.
+
+`flow-review.json` keeps the EGM counts `blockers` (the Blockers left after the checks of `save`), `majors` and `nits`,
+`leads` (the number of leads), `downgraded` (the number of downgraded findings), `round` (the review round, 1 or 2) and
+`commit` (the `HEAD` the round reviewed). Without a Blocker,
 the workflow succeeds. With one, the `ask` operation of the command contract puts the question to a person, and the
 run stops in its terminal state `waiting`. The default `ask` prints the question and the line that answers it:
 
@@ -347,6 +371,27 @@ awf resume <run> --from check --input egm_decision=proceed
 
 `proceed` accepts the change with its Blockers; `revise` and `abandon` end the run in the state `declined`. To file the
 question elsewhere, a dashboard for example, declare `ask` in `.awf/commands.yaml`.
+
+**Rounds.** On any branch other than `${BASE_BRANCH:-main}`, `flow-review` records the report in the change,
+`openspec/changes/<change>/egm-review.json` and `egm-review.md`, and appends to `rounds` in `egm-review.json` one entry
+per round, `{round, commit, run, outcome}`. The outcome is `clean` or `waiting` after the report, then `accepted`,
+`revise` or `abandoned` after your answer. In a local run (without `NEXUS_AGENT_RUN_ID`), the two files stay
+uncommitted in the change until the next commit of the flow; in a Susan run, they are committed alone. On the base
+branch, on a detached `HEAD` and outside a git work tree, nothing is written in the change, and every review is round 1.
+
+A review after a `revise` is round 2: the reviewer brief holds the findings of round 1 and the diff of the change since
+the commit of round 1, and the question offers `proceed` and `abandon` only. No third round starts. To start the review
+again from round 1, delete `rounds` from `openspec/changes/<change>/egm-review.json`.
+
+A run that would break this history ends in one of two terminal failure states, and awf exits with 3:
+
+| State | Message | What to do |
+|---|---|---|
+| `init_stopped` | "The EGM review of `<change>` has a round without an answer (run `<run>`). Answer it first: awf resume `<run>` --from check --input egm_decision=`<answer>`, ..." | Answer the waiting round with the `awf resume` line of the message. If that run can no longer be resumed, delete `rounds` from `egm-review.json`, as the message says, and run `flow-review` again. |
+| `decided_stopped` | "The change `<change>` is in its second review round after a revise. Answer proceed ... or abandon ..." | Resume the same run with `egm_decision=proceed` to accept the change and keep the findings for a follow-up change, or `abandon` to drop or split it. |
+| `decided_stopped` | "The run `<run>` answers an older round of the EGM review of `<change>` ..." | The answer went to a round that a later run replaced. Answer the last round, or run `flow-review` again. |
+
+In both states, `.awf/status/egm/`, `flow-review.json` and `egm-review.json` stay as they were before the run.
 
 Building blocks, called by the workflows above:
 
@@ -405,13 +450,17 @@ forward only, never `main`. When `NEXUS_AGENT_RUN_ID` is set, the workflows chan
 | `flow-propose`, `flow-update`, `flow-sync`, `flow-archive`, `flow-accept` | No worktree: the clone switches to `docs/propose-<change>` (from the origin when it exists there, else created from `main`) and the workflow goes on. |
 | `flow-accept` | Writes and commits `acceptance.yaml`, but does not merge into `main`: the run pushes the branch, and you merge it through a pull request or with `flow-accept` outside a run. |
 | `flow-apply` | The clone switches to the branch of the change (`<type>/<name>`), `commands.sh deps .` installs the dependencies, and the change is applied in place. A `(parallel)` group runs one task at a time. |
-| `flow-review` | The clone switches to `docs/propose-<change>` when that branch exists, here or on the origin; the workflow creates no branch. The report is recorded in the change, `openspec/changes/<change>/egm-review.md` and `egm-review.json`, committed alone on that branch (never on `main`), on the first run and again with the decision of a resumed run. |
+| `flow-review` | The clone switches to `docs/propose-<change>` when that branch exists, here or on the origin; the workflow creates no branch. The report is recorded in the change, `openspec/changes/<change>/egm-review.md` and `egm-review.json`, as in a local run, and committed alone on that branch (never on `main`), on the first run and again with the decision of a resumed run. The rounds and the terminal states `init_stopped` and `decided_stopped` are the same as outside a run. |
 | `flow-resolve` | Same switch as `flow-update`. Without `fixes`, it reads the findings from the recorded `egm-review.json`. |
 
 `egm-review.json` holds the fields of `.awf/status/flow-review.json` (`change`, `run`, `commit` reviewed, `blockers`,
-`majors`, `nits`, `report`, `status`) and `findings`, a list of `{reviewer, severity, label, scope, finding,
-recommendation}` where `severity` is `Blocker`, `Major` or `Nit` and `label` its Conventional Comment label. The
-commit that records it comes after the commit reviewed and touches only these two files.
+`majors`, `nits`, `leads`, `downgraded`, `round`, `report`, `status`), `findings`, a list of `{reviewer, severity,
+label, scope, finding, recommendation}` where `severity` is `Blocker`, `Major`, `Nit` or `Lead` and `label` its
+Conventional Comment label, and `rounds`, the history of the review rounds. A lead also carries `lead` (`{from}`, its
+severity before the checks of `save`), and a downgraded Major carries `downgraded` (`{from, reason}`). In a Susan run,
+the commit that records it comes after the commit reviewed and touches only these two files. In a local run, the two
+files stay uncommitted until the next commit of the flow. Deleting `rounds` from
+`openspec/changes/<change>/egm-review.json` starts the review again from round 1.
 
 **Questions.** The EGM decision of `flow-review` goes through the `ask` operation of the command contract. To route it
 to your dashboard, declare `ask: <command>` in `.awf/commands.yaml`. The command receives `--run <id> --kind <kind>
@@ -443,7 +492,10 @@ any write to the waiver registry outside `/flow:waive`.
 Three commands bring the EGM design phases into the session, where reviewers can run as subagents:
 
 - `/flow:brainstorm <change> <idea>` follows `egm-brainstorm` and writes a concepts brief to `.awf/briefs/<change>.md`,
-  which `/flow:propose <change>` drafts the change from;
+  which `/flow:propose <change>` drafts the change from. A round is one launch of the six reviewers, and the line
+  `Review rounds: N` right below the title of the brief counts them. Two rounds at most: after the second, the command
+  skips the refinement loop, leaves out `Continue refining` and points to `/flow:propose <change>`; on a brief that
+  already reads `Review rounds: 2`, it launches no reviewer. Delete that line to start again from round 1;
 - `/flow:review <change>` runs `flow-review` and, on Blockers, asks you whether to proceed, revise or abandon;
 - `/flow:resolve <change>` follows `egm-resolve` on the findings with you, applies the approved fixes through
   `flow-update`, then reviews the change again.

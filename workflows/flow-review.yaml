@@ -1,5 +1,5 @@
 name: flow-review
-version: "1.3.0"
+version: "1.4.0"
 description: >-
   EGM review (Elephant-Goldfish Model) of an OpenSpec change, between flow-propose or flow-update and flow-accept. Each
   reviewer of the installed EGM plugin (zoom-out, comprehension, design, structural, style, implementation readiness,
@@ -10,8 +10,14 @@ description: >-
   state "waiting"; the answer resumes it: awf resume <run> --from check --input egm_decision=proceed|revise|abandon.
   EGM root: EGM_ROOT, else the plugin installed by Claude Code. Exit codes: 2 input or EGM missing, 3 waiting or a
   decision other than proceed, 30 a reviewer that failed or gave no findings object (reason in
-  .awf/status/egm/<reviewer>.err). Report: .awf/status/flow-review.json (change, run, commit reviewed, blockers,
-  majors, nits, report, status clean|waiting|accepted|revise|abandoned). In a Susan run (NEXUS_AGENT_RUN_ID set),
+  .awf/status/egm/<reviewer>.err). save keeps a Blocker only with verified evidence and a failure case, else makes it
+  a Major (downgraded), and makes a finding without evidence a lead, counted apart. Report:
+  .awf/status/flow-review.json (change, run, round, commit reviewed, blockers, majors, nits, leads, downgraded, report,
+  status clean|waiting|accepted|revise|abandoned). The review is recorded in the change in every mode, with the
+  history of its rounds in rounds of egm-review.json: a revise opens round 2, where the answers are proceed and
+  abandon only. Two terminal states stop the run with the stderr of their step as message: init_stopped when the last
+  round still waits for a decision (the message gives its resume line), decided_stopped on a stale resume or on revise
+  in round 2. Deleting rounds from openspec/changes/<change>/egm-review.json starts the review again from round 1. In a Susan run (NEXUS_AGENT_RUN_ID set),
   init and decided move the clone to docs/propose-<change> when it exists, and the review is recorded in the change:
   openspec/changes/<change>/egm-review.md and egm-review.json (flow-review.json plus the findings), committed alone on
   that branch. flow-resolve applies the fixes.
@@ -35,7 +41,11 @@ states:
   init:
     type: step
     command: bash {{.awf.scripts_dir}}/egm-review.sh init {{.inputs.change}}
-    on_success: check
+    transitions:
+      - when: 'states.init.ExitCode == 0'
+        goto: check
+      - when: 'states.init.ExitCode == 4'
+        goto: init_stopped
     on_failure: {message: "Invalid input, or EGM missing: see the output of the init step.", status: 2}
 
   # The step a resume starts from: with a decision, the review is not run again.
@@ -121,6 +131,8 @@ states:
     type: step
     command: bash {{.awf.scripts_dir}}/egm-review.sh decided {{.inputs.change}} {{.workflow.ID}} '{{.inputs.egm_decision}}'
     transitions:
+      - when: 'states.decided.ExitCode == 4'
+        goto: decided_stopped
       - when: 'inputs.egm_decision == "proceed"'
         goto: done
       - goto: declined
@@ -131,6 +143,18 @@ states:
     type: terminal
     status: failure
     message: "{{.states.ask.Output}}"
+
+  # The last round still waits for a decision: the message gives its resume line and the deletion of rounds.
+  init_stopped:
+    type: terminal
+    status: failure
+    message: "terminal failure state: init_stopped\n{{.states.init.Stderr}}"
+
+  # A stale resume, or revise in round 2: decided recorded nothing, and the message says what to answer.
+  decided_stopped:
+    type: terminal
+    status: failure
+    message: "terminal failure state: decided_stopped\n{{.states.decided.Stderr}}"
 
   declined:
     type: terminal

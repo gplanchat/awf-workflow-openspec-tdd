@@ -157,3 +157,42 @@ test('setup.sh report starts with the command that runs it again and always exit
     assert.match(run.stdout, last);
   }
 });
+
+// The text of a numbered step of a command, from "<n>. " at the start of a line to the next step or section.
+const step = (command: string, n: number) =>
+  readFileSync(join(COMMANDS, command), 'utf8').match(new RegExp(`^${n}\\. [\\s\\S]*?(?=^\\d+\\. |^\\*\\*)`, 'm'))?.[0] ?? '';
+
+test('review.md: a new run on a waiting round ends in init_stopped, which resumes the named run or deletes rounds', () => {
+  const failures = step('review.md', 5);
+  assert.match(failures, /`init_stopped`/);
+  assert.match(failures, /`rounds`/);
+  assert.match(failures, /resume/);
+});
+
+test('review.md: revise in round 2 ends in decided_stopped, which puts the question again with proceed and abandon only', () => {
+  assert.match(step('review.md', 4), /round[^\n]*2|2[^\n]*round/i);
+  const failures = step('review.md', 5);
+  assert.match(failures, /`decided_stopped`/);
+  assert.match(failures, /`proceed`/);
+  assert.match(failures, /`abandon`/);
+});
+
+test('review.md: deleting rounds from egm-review.json starts the review again from round 1', () => {
+  assert.match(readFileSync(join(COMMANDS, 'review.md'), 'utf8'), /`rounds`[^.]*egm-review\.json[^.]*round 1/s);
+});
+
+test('brainstorm.md: the brief counts its review rounds below its title, one more at each launch of the reviewers', () => {
+  assert.match(step('brainstorm.md', 4), /`Review rounds: /);
+});
+
+test('brainstorm.md: a brief reviewed twice launches no reviewer and points to /flow:propose', () => {
+  assert.match(step('brainstorm.md', 4), /Review rounds: 2/);
+  assert.match(step('brainstorm.md', 4), /\/flow:propose <change>/);
+});
+
+test('brainstorm.md: after the second round, Step 3 and Continue refining are left out and /flow:propose is next', () => {
+  const four = step('brainstorm.md', 4);
+  assert.match(four, /Step 3/);
+  assert.match(four, /`?Continue refining/);
+  assert.match(four, /\/flow:propose <change>/);
+});

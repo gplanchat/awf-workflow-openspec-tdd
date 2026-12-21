@@ -30,7 +30,14 @@ the conversation, fresh reviewers challenge the idea, and the agreed direction g
    - in Step 2, launch the six Goldfish reviewers yourself, without `egm-synthesizer`: one `Agent` call per lens
      (`egm-design`, `egm-codebase-details`, `egm-zoom-out`, `egm-comprehension`, `egm-implementation-readiness`,
      `egm-structural`), all six in the same message so that they run at the same time. They only read files and run
-     no build or test, so no limit applies to their number. Then deduplicate their findings yourself.
+     no build or test, so no limit applies to their number. Then deduplicate their findings yourself;
+   - a review round is one launch of the six reviewers. The brief holds the line `Review rounds: N` right below its
+     title; a missing brief, or a brief without that line, counts as 0. Each time Step 2 writes the brief, set the
+     line to the count plus one;
+   - when the brief already reads `Review rounds: 2` at the start, launch no reviewer and point to
+     `/flow:propose <change>`;
+   - after the second round, skip Step 3 of the skill, leave out the option `Continue refining` of its Step 4, and
+     point to `/flow:propose <change>`.
 
 5. Check that nothing changed under `openspec/`:
 
