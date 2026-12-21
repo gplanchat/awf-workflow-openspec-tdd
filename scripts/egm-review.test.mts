@@ -1,7 +1,7 @@
 // flow-review and egm-review.sh: the EGM reviewers run by a fake agent, the report, the question and the resume.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,9 +13,12 @@ const SCRIPT = join(PACK, 'scripts', 'egm-review.sh');
 const work = mkdtempSync(join(tmpdir(), 'egm-review-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 
-// A fake `claude` that logs its prompt and answers with $FAKE_FINDINGS.
+// A fake `claude` that logs its prompt and answers with $FAKE_FINDINGS. Each call writes its own file: the
+// reviewers run at the same time, and appends to one shared log interleave inside a long prompt.
 const FAKE_CLAUDE = `#!/usr/bin/env bash
-printf '%s\\n---\\n' "$*" >> "$(dirname "$0")/../claude.log"
+log="$(dirname "$0")/../claude.log.d"
+mkdir -p "$log"
+printf '%s\\n---\\n' "$*" > "$(mktemp "$log/XXXXXX")"
 [[ -n \${FAKE_SLEEP:-} ]] && sleep "$FAKE_SLEEP"
 if [[ -n \${FAKE_STDERR:-} ]]; then printf '%s\\n' "$FAKE_STDERR" >&2; exit 1; fi
 if [[ -n \${FAKE_FINDINGS:-} ]]; then printf '%s\\n' "$FAKE_FINDINGS"; else echo '{"findings":[]}'; fi
@@ -46,7 +49,9 @@ const env = (root: string, extra: Record<string, string> = {}) => ({ ...process.
 function awf(root: string, args: string[], extra: Record<string, string> = {}, output = 'buffered') {
   const result = spawnSync('awf', [...args, '--output', output], { cwd: root, encoding: 'utf8', env: env(root, extra) });
   const read = (file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '');
-  return { status: result.status, output: `${result.stdout}${result.stderr}`, report: JSON.parse(read('.awf/status/flow-review.json') || 'null') as Record<string, unknown> | null, prompts: read('claude.log'), review: read('.awf/status/egm/review.md') };
+  const log = join(root, 'claude.log.d');
+  const prompts = existsSync(log) ? readdirSync(log).sort().map((file) => readFileSync(join(log, file), 'utf8')).join('') : '';
+  return { status: result.status, output: `${result.stdout}${result.stderr}`, report: JSON.parse(read('.awf/status/flow-review.json') || 'null') as Record<string, unknown> | null, prompts, review: read('.awf/status/egm/review.md') };
 }
 
 const script = (root: string, ...args: string[]) => spawnSync('bash', [SCRIPT, ...args], { cwd: root, encoding: 'utf8', env: env(root) });
@@ -62,7 +67,7 @@ const git = (root: string, ...args: string[]) => {
 };
 function runProject(): string {
   const root = project();
-  writeFileSync(join(root, '.gitignore'), '.awf/status/\nclaude.log\n');
+  writeFileSync(join(root, '.gitignore'), '.awf/status/\nclaude.log.d/\n');
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
@@ -209,7 +214,7 @@ test('flow-review: a Blocker stops the run in "waiting" with the question, and t
   assert.equal(first.report?.status, 'waiting');
   assert.equal(first.report?.blockers, 7);
   assert.match(first.review, /## Blocker\n\n- \*\*issue \(blocking\):\*\* The proposal does not say why\.\n {2}Scope: `proposal\.md:1`, reviewer zoom-out\.\n {2}Recommendation: Add the motivation\./);
-  rmSync(join(root, 'claude.log'));
+  rmSync(join(root, 'claude.log.d'), { recursive: true });
 
   const resumed = awf(root, ['resume', String(first.report?.run), '--from', 'check', '--input', 'egm_decision=proceed']);
   assert.equal(resumed.status, 0, resumed.output);
