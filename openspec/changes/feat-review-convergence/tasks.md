@@ -56,7 +56,7 @@
 
 - [x] 9.1 Change `claude-plugin/commands/review.md`: step 3 gives the leads and the downgraded findings, and says that `egm-review.json` and `egm-review.md` stay uncommitted in the change until the next commit of the flow; step 4 offers `proceed` and `abandon` only when `round` of `flow-review.json` is 2; step 5 recognises the terminal states `init_stopped` and `decided_stopped` in the output and acts as design D3 "What a caller observes" says; a sentence says that deleting `rounds` from `openspec/changes/<change>/egm-review.json` starts the review again from round 1, an edit the person makes. Change `claude-plugin/commands/brainstorm.md` step 4 with the rules of design D5: the line `Review rounds: N` below the title of the brief, no reviewer when it reads 2, and after the second round no Step 3 of `<EGM>/skills/egm-brainstorm/SKILL.md`, no option `Continue refining` in Step 4, and a pointer to `/flow:propose <change>`
   - [x] 9.1.1 [ts] [functional] In `scripts/claude-plugin.test.mts`: `review.md` names `init_stopped`, `decided_stopped`, the two answers of round 2 and `rounds`; `brainstorm.md` holds `Review rounds: `, `Step 3`, `Continue refining` and `/flow:propose`; then change the two commands
-- [ ] 9.2 [docs] Update the paragraph of `README.md` on `/flow:brainstorm`: two rounds at most, and the line `Review rounds: N` in the concepts brief. Verified by: `grep -q 'Review rounds' README.md`
+- [x] 9.2 [docs] Update the paragraph of `README.md` on `/flow:brainstorm`: two rounds at most, and the line `Review rounds: N` in the concepts brief. Verified by: `grep -q 'Review rounds' README.md`
 
 ## 10. Release
 

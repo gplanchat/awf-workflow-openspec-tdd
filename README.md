@@ -492,7 +492,10 @@ any write to the waiver registry outside `/flow:waive`.
 Three commands bring the EGM design phases into the session, where reviewers can run as subagents:
 
 - `/flow:brainstorm <change> <idea>` follows `egm-brainstorm` and writes a concepts brief to `.awf/briefs/<change>.md`,
-  which `/flow:propose <change>` drafts the change from;
+  which `/flow:propose <change>` drafts the change from. A round is one launch of the six reviewers, and the line
+  `Review rounds: N` right below the title of the brief counts them. Two rounds at most: after the second, the command
+  skips the refinement loop, leaves out `Continue refining` and points to `/flow:propose <change>`; on a brief that
+  already reads `Review rounds: 2`, it launches no reviewer. Delete that line to start again from round 1;
 - `/flow:review <change>` runs `flow-review` and, on Blockers, asks you whether to proceed, revise or abandon;
 - `/flow:resolve <change>` follows `egm-resolve` on the findings with you, applies the approved fixes through
   `flow-update`, then reviews the change again.
