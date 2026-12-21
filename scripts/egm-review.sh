@@ -5,7 +5,10 @@
 #   egm-review.sh root                      prints the EGM root: $EGM_ROOT, else the highest version installed by
 #                                           Claude Code under ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/egm/egm/;
 #                                           exit 2 when none has an agents/ directory
-#   egm-review.sh init <change>             checks the change and the EGM root, clears .awf/status/egm/
+#   egm-review.sh init <change>             checks the change and the EGM root, clears .awf/status/egm/ and writes
+#                                           the round to .awf/status/egm/round: 2 after a round answered revise, else
+#                                           1 (always 1 on the base branch and outside a git work tree); exit 4,
+#                                           clearing nothing, when the last round still waits for a decision
 #   egm-review.sh decide <decision>         prints the decision: none, proceed, revise or abandon; exit 2 otherwise
 #   egm-review.sh reviewers                 JSON list of the reviewers, in the order of the EGM stages
 #   egm-review.sh brief <change> <reviewer> prints the instructions of one reviewer: the text of its persona and of its
@@ -160,7 +163,19 @@ op_init() {
   [[ -f openspec/changes/$change/proposal.md ]] ||
     die 2 "The change $change has no openspec/changes/$change/proposal.md here." "Run flow-review where the change is drafted, for example in .worktrees/propose-$change."
   egm_root >/dev/null || exit $?
-  rm -rf "$status_dir" && mkdir -p "$status_dir"
+  local json=openspec/changes/$change/egm-review.json branch last='' run round=1
+  branch=$(git branch --show-current 2>/dev/null)
+  if [[ -n $branch && $branch != "${BASE_BRANCH:-main}" ]]; then
+    last=$(jq -r '.rounds[-1].outcome // empty' "$json" 2>/dev/null)
+  fi
+  if [[ $last == waiting ]]; then
+    run=$(jq -r '.rounds[-1].run' "$json")
+    die 4 "The last round of the review of $change waits for a decision: a new review would overwrite its findings." \
+      "To answer it: awf resume $run --from check --input egm_decision=<proceed|revise|abandon>" \
+      "If that run can no longer be resumed: delete rounds from $json, then run flow-review again."
+  fi
+  [[ $last == revise ]] && round=2
+  rm -rf "$status_dir" && mkdir -p "$status_dir" && echo "$round" >"$status_dir/round"
 }
 
 op_decide() {

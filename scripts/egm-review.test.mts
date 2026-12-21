@@ -572,6 +572,59 @@ test('A rewrite keeps the history', () => {
   assert.deepEqual(readRecorded(root).rounds, [...history, { round: run.report?.round, commit: run.report?.commit, run: 'run-1', outcome: 'waiting' }]);
 });
 
+// The round that init starts, from the last entry of rounds in egm-review.json.
+const ROUND = '.awf/status/egm/round';
+/** A runProject() on `branch`, with egm-review.json holding `rounds` (no file for undefined, no field for null). */
+function roundsProject(branch: string, rounds?: Finding[] | null): string {
+  const root = runProject();
+  if (branch !== 'main') git(root, 'switch', '-q', branch);
+  if (rounds !== undefined) writeFileSync(join(root, RECORDED[0]), JSON.stringify({ status: 'waiting', findings: [], ...(rounds === null ? {} : { rounds }) }));
+  return root;
+}
+const entry = (round: number, run: string, outcome: string): Finding => ({ round, commit: 'a'.repeat(40), run, outcome });
+function initRound(root: string): string {
+  const run = script(root, 'init', 'demo');
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(existsSync(join(root, ROUND)), `init writes no ${ROUND}`);
+  return readFileSync(join(root, ROUND), 'utf8').trim();
+}
+
+test('After a revise', () => {
+  assert.equal(initRound(roundsProject('docs/propose-demo', [entry(1, 'r1', 'revise')])), '2');
+});
+
+test('After a clean or accepted round', () => {
+  for (const outcome of ['clean', 'accepted']) {
+    assert.equal(initRound(roundsProject('docs/propose-demo', [entry(1, 'r0', 'revise'), entry(2, 'r1', outcome)])), '1', outcome);
+  }
+});
+
+test('Without history', () => {
+  for (const rounds of [undefined, null]) {
+    assert.equal(initRound(roundsProject('docs/propose-demo', rounds)), '1', rounds === undefined ? 'no file' : 'no rounds');
+  }
+});
+
+test('A new run on a waiting round', () => {
+  const root = roundsProject('docs/propose-demo', [entry(1, 'r1', 'waiting')]);
+  mkdirSync(join(root, '.awf/status/egm'), { recursive: true });
+  writeFileSync(join(root, '.awf/status/egm/zoom-out.json'), '{"findings":[]}');
+  writeFileSync(join(root, ROUND), '1\n');
+
+  const run = script(root, 'init', 'demo');
+  assert.equal(run.status, 4, run.stderr);
+  assert.match(run.stderr, /awf resume r1 --from check --input egm_decision=/);
+  assert.match(run.stderr, /delete rounds from openspec\/changes\/demo\/egm-review\.json/);
+  assert.deepEqual(readdirSync(join(root, '.awf/status/egm')).sort(), ['round', 'zoom-out.json']);
+});
+
+test('On the base branch', () => {
+  for (const outcome of ['revise', 'waiting']) {
+    const root = roundsProject('main', [entry(1, 'r1', outcome)]);
+    assert.equal(initRound(root), '1', outcome);
+  }
+});
+
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
   const root = project();
   for (const version of ['0.1.0', '0.10.0', '0.9.2']) mkdirSync(join(root, 'cfg', 'plugins', 'cache', 'egm', 'egm', version, 'agents'), { recursive: true });
