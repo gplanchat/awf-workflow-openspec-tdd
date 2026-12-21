@@ -4,3 +4,4 @@ checksums.txt
 .awf/status/
 reports/
 .awf/workflow-packs/
+.zpm/
