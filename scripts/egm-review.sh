@@ -202,7 +202,52 @@ op_save() {
     printf '%s\n' "$raw" >"$err"
     die 30 "The reviewer $reviewer returned no valid findings: its answer, in $err, holds no {\"findings\":[{\"severity\":\"Blocker|Major|Nit\",\"scope\":...,\"finding\":...,\"recommendation\":...}]}."
   fi
-  printf '%s\n' "$json" >"$status_dir/$reviewer.json"
+  local checked=() finding
+  while IFS= read -r finding; do checked+=("$(check_finding "$finding")"); done < <(jq -c '.findings[]' <<<"$json")
+  printf '%s\n' "${checked[@]}" | jq -sc --argjson answer "$json" '$answer + {findings: .}' >"$status_dir/$reviewer.json"
+}
+
+# normalise: removes * and backticks, collapses each run of white space to one space, trims both ends.
+normalise() { tr -d '*`' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
+
+# evidence_reason <finding>: prints why the evidence of a verified finding does not hold, nothing when it does.
+evidence_reason() {
+  local path quote
+  path=$(jq -r '(.evidence | objects | .path | strings) // ""' <<<"$1")
+  quote=$(jq -r '(.evidence | objects | .quote | strings) // ""' <<<"$1" | normalise)
+  if [[ -z $path || -z $quote ]]; then echo 'quote not found'; return; fi
+  if (( ${#quote} < 20 )); then echo 'quote too short'; return; fi
+  # A path outside the repository, or one holding the answers and the findings of a review, counts as not found.
+  if [[ $path == /* || /$path/ == */../* || $path == .awf/* || $path == openspec/changes/*/egm-review.* || ! -f $path ]]; then
+    echo 'quote not found'
+    return
+  fi
+  normalise <"$path" | grep -qF -e "$quote" || echo 'quote not found'
+}
+
+# check_finding <finding>: prints the finding as stored, after the checks of its confidence and evidence.
+check_finding() {
+  local severity confidence reason=''
+  severity=$(jq -r .severity <<<"$1")
+  confidence=$(jq -r '.confidence // ""' <<<"$1")
+  if [[ $confidence == unsourced ]]; then
+    jq -c '.lead = {from: .severity} | .severity = "Lead"' <<<"$1"
+    return
+  fi
+  if [[ $severity == Blocker && $confidence != verified ]]; then
+    reason='no verified evidence'
+  elif [[ $severity == Blocker ]] && ! jq -e '.failure | strings | length > 0' >/dev/null <<<"$1"; then
+    reason='no failure case'
+  elif [[ $confidence == verified ]]; then
+    reason=$(evidence_reason "$1")
+  fi
+  if [[ -z $reason ]]; then
+    printf '%s\n' "$1"
+  elif [[ $severity == Blocker ]]; then
+    jq -c --arg r "$reason" '.severity = "Major" | .downgraded = {from: "Blocker", reason: $r}' <<<"$1"
+  else
+    jq -c '.confidence = "inferred"' <<<"$1"
+  fi
 }
 
 count() { # count <severity>

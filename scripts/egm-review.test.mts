@@ -24,7 +24,7 @@ if [[ -n \${FAKE_STDERR:-} ]]; then printf '%s\\n' "$FAKE_STDERR" >&2; exit 1; f
 if [[ -n \${FAKE_FINDINGS:-} ]]; then printf '%s\\n' "$FAKE_FINDINGS"; else echo '{"findings":[]}'; fi
 `;
 
-const BLOCKER = '{"findings":[{"severity":"Blocker","scope":"proposal.md:1","finding":"The proposal does not say why.","recommendation":"Add the motivation."},{"severity":"Nit","scope":"tasks.md","finding":"Terse task."}]}';
+const BLOCKER = '{"findings":[{"severity":"Blocker","confidence":"verified","evidence":{"path":"openspec/changes/demo/proposal.md","lines":"3","quote":"exports every order of the period"},"failure":"An order of the period is left out of the export.","scope":"proposal.md:1","finding":"The proposal does not say why.","recommendation":"Add the motivation."},{"severity":"Nit","scope":"tasks.md","finding":"Terse task."}]}';
 
 function project(): string {
   const root = mkdtempSync(join(work, 'p-'));
@@ -37,7 +37,7 @@ function project(): string {
   mkdirSync(join(root, 'egm', 'resources', 'document_standards'), { recursive: true });
   for (const persona of ['zoom_out', 'comprehension', 'design_critic', 'structural', 'style', 'implementation_readiness', 'codebase_details']) writeFileSync(join(root, 'egm', 'agents', `${persona}.md`), `---\nname: egm-${persona}\n---\n\nPERSONA ${persona}\n\n# Output Format\n\nPlain language.\n`);
   for (const standard of ['zoom-out-standard', 'feature-spec-standard', 'implementation-readiness-standard']) writeFileSync(join(root, 'egm', 'resources', 'document_standards', `${standard}.md`), `STANDARD ${standard}\n`);
-  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo\n');
+  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo\n\nThe demo change exports every order of the period.\n');
   writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n');
   writeFileSync(join(root, 'openspec/changes/demo/tasks.md'), '- [ ] 1.1 Do it\n');
   writeFileSync(join(root, 'openspec/changes/demo/specs/cap/spec.md'), '# Spec\n');
@@ -72,7 +72,7 @@ function runProject(): string {
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
   git(root, 'switch', '-q', '-c', 'docs/propose-demo');
-  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo, drafted\n');
+  writeFileSync(join(root, 'openspec/changes/demo/proposal.md'), '# Demo, drafted\n\nThe demo change exports every order of the period.\n');
   git(root, 'commit', '-q', '-am', 'draft');
   git(root, 'switch', '-q', 'main');
   return root;
@@ -319,6 +319,131 @@ test('The prompt describes the evidence', () => {
   for (const field of ['confidence', 'evidence', 'failure']) assert.match(brief, new RegExp(`\\b${field}\\b`), `brief lacks ${field}`);
   for (const word of ['confidence', 'verified', 'inferred', 'unsourced', 'evidence', 'path', 'lines', 'quote', '20 characters']) assert.match(prompt, new RegExp(`\\b${word}\\b`), `prompt lacks ${word}`);
   assert.match(prompt, /Blocker[^\n]*\bfailure\b|\bfailure\b[^\n]*Blocker/, 'prompt does not tie failure to a Blocker');
+});
+
+// The checks of save: one finding saved for zoom-out, read back from .awf/status/egm/zoom-out.json.
+type Finding = Record<string, unknown>;
+const QUOTE = 'exports every order of the period';
+const PROPOSAL = 'openspec/changes/demo/proposal.md';
+const verifiedBlocker = (evidence: unknown, extra: Finding = {}): Finding => ({ severity: 'Blocker', confidence: 'verified', evidence, failure: 'An order of the period is left out of the export.', scope: 'proposal.md:3', finding: 'The export misses orders.', recommendation: 'Name the orders.', ...extra });
+function saveOne(root: string, finding: Finding) {
+  const result = spawnSync('bash', [SCRIPT, 'save', 'zoom-out'], { cwd: root, encoding: 'utf8', input: JSON.stringify({ findings: [finding] }), env: env(root) });
+  const file = join(root, '.awf/status/egm/zoom-out.json');
+  const stored = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).findings[0] as Finding) : null;
+  return { status: result.status, stderr: result.stderr, stored };
+}
+const downgraded = (given: Finding, reason: string): Finding => ({ ...given, severity: 'Major', downgraded: { from: 'Blocker', reason } });
+
+test('The quote is found at other lines', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '10', quote: QUOTE });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, given);
+});
+
+test('White space differs', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n\nThe design exports every\norder of  the period.\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/design.md', lines: '3-4', quote: 'exports  every order\tof the\nperiod' });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('A quote that starts with a task box', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/tasks.md'), '- [ ] 1.1 Export every order of the period\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/tasks.md', lines: '1', quote: '- [ ] 1.1 Export every order of the period' });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('A quote with Markdown markup', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/design.md'), '# Design\n\nThe design exports **every** order of the `period`.\n');
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/design.md', lines: '3', quote: QUOTE });
+  assert.deepEqual(saveOne(root, given).stored, given);
+});
+
+test('The quote is not in the file', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('The file does not exist', () => {
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/absent.md', lines: '3', quote: QUOTE });
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('A path that leaves the repository', () => {
+  const root = project();
+  writeFileSync(join(root, '..', 'outside.md'), `The outside file ${QUOTE}.\n`);
+  const given = verifiedBlocker({ path: '../outside.md', lines: '1', quote: QUOTE });
+  const run = saveOne(root, given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('A quote taken from the recorded review', () => {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/demo/egm-review.md'), `# EGM review\n\nThe change ${QUOTE}.\n`);
+  const given = verifiedBlocker({ path: 'openspec/changes/demo/egm-review.md', lines: '3', quote: QUOTE });
+  const run = saveOne(root, given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('Evidence that is not an object', () => {
+  const given = verifiedBlocker('see the proposal');
+  const run = saveOne(project(), given);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stored, downgraded(given, 'quote not found'));
+});
+
+test('The quote is too short', () => {
+  const quote = 'exports every order';
+  assert.equal(quote.length, 19);
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'quote too short'));
+});
+
+test('An inferred Blocker', () => {
+  const given = verifiedBlocker({ path: PROPOSAL }, { confidence: 'inferred' });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A Blocker with an unknown confidence', () => {
+  const given = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE }, { confidence: 'high' });
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A Blocker in the old shape', () => {
+  const given: Finding = { severity: 'Blocker', scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' };
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no verified evidence'));
+});
+
+test('A verified Blocker without failure', () => {
+  const { failure, ...given } = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: QUOTE });
+  void failure;
+  assert.deepEqual(saveOne(project(), given).stored, downgraded(given, 'no failure case'));
+});
+
+test('A verified Major whose quote is absent', () => {
+  const { failure, ...rest } = verifiedBlocker({ path: PROPOSAL, lines: '3', quote: 'imports every invoice of the quarter' });
+  void failure;
+  const given = { ...rest, severity: 'Major' };
+  assert.deepEqual(saveOne(project(), given).stored, { ...given, confidence: 'inferred' });
+});
+
+test('An unsourced Blocker', () => {
+  const given = verifiedBlocker('No direct evidence found', { confidence: 'unsourced' });
+  assert.deepEqual(saveOne(project(), given).stored, { ...given, severity: 'Lead', lead: { from: 'Blocker' } });
+});
+
+test('A Major without confidence', () => {
+  const given: Finding = { severity: 'Major', scope: 'design.md', finding: 'The design is vague.', recommendation: 'Be precise.' };
+  assert.deepEqual(saveOne(project(), given).stored, given);
 });
 
 test('egm-review.sh root: the highest installed version of the plugin cache', () => {
