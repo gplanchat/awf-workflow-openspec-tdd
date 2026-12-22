@@ -38,6 +38,12 @@ XDG_DATA_HOME="$(mktemp -d)" node --test scripts/*.test.mts
 `XDG_DATA_HOME` points awf at an empty history database, so that runs from your other projects do not interfere.
 The suites use the test registry in `scripts/fixtures/project/.awf/languages.yaml`.
 
+In a suite that starts a child process, make `import './test-env.mts';` the first import. When the gate
+(`scripts/tdd-gate.sh`) runs the suites, their environment holds the `TDD_*` variables it exports, and
+`AWF_AGENT_STEP` when it is set to mark an agent step. Child processes inherit both, which changes the result of the
+scripts under test. The module removes them before the tests start; a variable that a test sets itself stays.
+`scripts/test-env.test.mts` fails and lists the suites that lack the import.
+
 After you change a file under `workflows/`, also run `awf validate` on that workflow.
 
 ## Write a change
