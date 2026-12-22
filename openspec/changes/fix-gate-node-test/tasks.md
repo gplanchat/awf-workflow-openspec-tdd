@@ -28,7 +28,7 @@
 
 - [x] 4.1 Change `prompts/flow-agent.md`, `skills/openspec-propose/SKILL.md` and `skills/openspec-update-change/SKILL.md` with the texts of design D4
   - [x] 4.1.1 [ts] [functional] In `scripts/flow.test.mts`: the prompt and the two skills each hold `before the merge`, `/flow:sync`, `/flow:archive` and `premerge`; `skills/openspec-propose/SKILL.md` no longer holds `main specs synced`. Then change the three files
-- [ ] 4.2 [docs] In `README.md`: complete the item "Each criterion of the Definition of Done carries its check command, or `Manual`" with the rule (the final review of `/flow:apply` runs the criteria before the merge, so a criterion needs neither the merge, nor `/flow:sync`, nor `/flow:archive`; the gate `premerge` of `flow-propose` and `flow-update` fails on one that runs `flow.sh gate synced`; `/flow:sync` checks the main specs itself), and add `premerge` to the list of gates of the node `GATES` in the diagram. Verified by: `test $(grep -c 'premerge' README.md) -ge 2 && grep -q 'before the merge' README.md`
+- [x] 4.2 [docs] In `README.md`: complete the item "Each criterion of the Definition of Done carries its check command, or `Manual`" with the rule (the final review of `/flow:apply` runs the criteria before the merge, so a criterion needs neither the merge, nor `/flow:sync`, nor `/flow:archive`; the gate `premerge` of `flow-propose` and `flow-update` fails on one that runs `flow.sh gate synced`; `/flow:sync` checks the main specs itself), and add `premerge` to the list of gates of the node `GATES` in the diagram. Verified by: `test $(grep -c 'premerge' README.md) -ge 2 && grep -q 'before the merge' README.md`
 
 ## 5. Release and registry
 
