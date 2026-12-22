@@ -2,7 +2,7 @@
 
 ## Definition of Done
 
-- [ ] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
+- [x] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
 - [x] D2 The README describes the gate `premerge` and the criteria it excludes. Verified by: `grep -q 'premerge' README.md && grep -q 'before the merge' README.md`
 - [x] D3 The whole suite passes with the variables of the gate in its environment. Verified by: `TDD_BASE=HEAD TDD_CHANGE=leak TDD_SLICE=9.9 TDD_LEVEL=integration TDD_REPORT=/tmp/leak.xml TDD_CPUS=1 TDD_FORCE=1 TDD_DRY_RUN=1 TDD_MEMORY_MAX=1g TDD_REVIEW_WAIT_FILE=/tmp/leak-wait AWF_AGENT_STEP=1 make test`
 - [x] D4 The registry has the plain RED command and no workaround. Verified by: `grep -qxF '  red: node --test --test-reporter=junit --test-reporter-destination={report} {files}' .awf/languages.yaml && ! grep -qE 'compgen|testsuites' .awf/languages.yaml`
