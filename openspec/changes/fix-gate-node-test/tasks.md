@@ -10,8 +10,8 @@
 
 ## 1. Totals of a node --test report (design D1)
 
-- [ ] 1.1 Make `junit_counts` in `scripts/tdd-gate.sh` look for the totals in the order of design D1: attributes of the root tag, last comments `tests`, `fail` and `cancelled`, first tag with attributes, code 12; add the helper `node_total` of D1 and rewrite the comment above `junit_counts` with that order
-  - [ ] 1.1.1 [ts] [functional] In `scripts/tdd-gate.test.mts`, one test per scenario of `specs/red-gate/spec.md`. The written reports go to a file of `work`, which `TDD_RED_CMD` copies to the path in `TDD_REPORT`. The mutant scenario uses `red-mutants` with `TDD_REVIEW_OUTPUT` and a targeted test file, like the existing `red-mutants` tests. The scenario "A run of node --test" writes a `.test.mjs` file with two `describe`, the first passing and the second failing, and its `TDD_RED_CMD` runs `node --test --test-reporter=junit` on that file, with `NODE_TEST_CONTEXT` removed by `env -u` and `--test-reporter-destination` set to the path in `TDD_REPORT`. Then change `junit_counts`
+- [x] 1.1 Make `junit_counts` in `scripts/tdd-gate.sh` look for the totals in the order of design D1: attributes of the root tag, last comments `tests`, `fail` and `cancelled`, first tag with attributes, code 12; add the helper `node_total` of D1 and rewrite the comment above `junit_counts` with that order
+  - [x] 1.1.1 [ts] [functional] In `scripts/tdd-gate.test.mts`, one test per scenario of `specs/red-gate/spec.md`. The written reports go to a file of `work`, which `TDD_RED_CMD` copies to the path in `TDD_REPORT`. The mutant scenario uses `red-mutants` with `TDD_REVIEW_OUTPUT` and a targeted test file, like the existing `red-mutants` tests. The scenario "A run of node --test" writes a `.test.mjs` file with two `describe`, the first passing and the second failing, and its `TDD_RED_CMD` runs `node --test --test-reporter=junit` on that file, with `NODE_TEST_CONTEXT` removed by `env -u` and `--test-reporter-destination` set to the path in `TDD_REPORT`. Then change `junit_counts`
 
 ## 2. Isolation of the suites (design D2)
 

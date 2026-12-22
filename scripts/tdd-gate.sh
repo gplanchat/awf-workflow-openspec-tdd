@@ -556,9 +556,23 @@ changed_tests() {
   [[ -n $found ]] && echo "$found"
 }
 
-# Counts the test failures and errors of the JUnit report (tests run, failures, errors).
+# Last total of this name that node --test writes as a comment; a test diagnostic of the same shape comes before it.
+node_total() { grep -oE "<!-- $1 [0-9]+ -->" "$2" 2>/dev/null | tail -1 | grep -oE '[0-9]+'; }
+
+# Totals of the JUnit report (tests run, failures, errors). Looked for in this order: the attributes of the root tag;
+# the last comments `tests`, `fail` and `cancelled` of node --test, whose nested suites count only their own tests; the
+# first tag with attributes (PHPUnit). Returns 1 when the report has none of them.
 junit_counts() {
-  local head tests failures errors
+  local root head tests failures errors cancelled
+  root=$(grep -m1 -oE '<testsuites?( [^>]*)?/?>' "$1" 2>/dev/null | head -1)
+  if ! grep -qE ' (failures|errors)="[0-9]+"' <<<"$root"; then
+    tests=$(node_total tests "$1"); failures=$(node_total fail "$1")
+    if [[ -n $tests && -n $failures ]]; then
+      cancelled=$(node_total cancelled "$1")
+      echo "$tests $((failures + ${cancelled:-0})) 0"
+      return
+    fi
+  fi
   head=$(grep -m1 -oE '<testsuites?[^>]* (failures|errors)="[0-9]+"[^>]*>' "$1" 2>/dev/null) || return 1
   tests=$(grep -oE ' tests="[0-9]+"' <<<"$head" | head -1 | grep -oE '[0-9]+'); failures=$(grep -oE ' failures="[0-9]+"' <<<"$head" | head -1 | grep -oE '[0-9]+')
   errors=$(grep -oE ' errors="[0-9]+"' <<<"$head" | head -1 | grep -oE '[0-9]+')

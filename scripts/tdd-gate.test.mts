@@ -1732,3 +1732,96 @@ test('RED level: without TDD_LEVEL, or for a language without levels, no level i
   assert.equal(gate('red', 'ts', { OPENSPEC_ROOT: levelProject(), TDD_RED_CMD: report(1, 1) }, ['pwa/tests/c.test.ts']).status, 0);
   assert.equal(gate('red', 'api', { TDD_LEVEL: 'unit', TDD_RED_CMD: report(1, 1) }, ['api/tests/Shared/FooTest.php']).status, 0);
 });
+
+// RED command that hands over a report written beforehand: the gate deletes the file at TDD_REPORT before it runs the command.
+function written(...lines: string[]): string {
+  const file = join(mkdtempSync(join(work, 'report-')), 'junit.xml');
+  writeFileSync(file, `<?xml version="1.0" encoding="utf-8"?>\n${lines.join('\n')}\n`);
+  return `cp '${file}' "$TDD_REPORT"`;
+}
+
+test('RED node --test: a failing test outside any suite', () => {
+  const { status, output } = gate('red', 'ts', {
+    TDD_RED_CMD: written('<testsuites>', '<testcase name="a"><failure type="testCodeFailure"/></testcase>', '<!-- tests 22 -->', '<!-- pass 21 -->', '<!-- fail 1 -->', '<!-- cancelled 0 -->', '</testsuites>'),
+  });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 22,/);
+});
+
+test('RED node --test: only passing tests (code 10)', () => {
+  const { status } = gate('red', 'ts', { TDD_RED_CMD: written('<testsuites>', '<testcase name="a"/>', '<!-- tests 3 -->', '<!-- fail 0 -->', '</testsuites>') });
+
+  assert.equal(status, 10);
+});
+
+test('RED node --test: a passing suite before a failing one', () => {
+  const { status, output } = gate('red', 'ts', {
+    TDD_RED_CMD: written(
+      '<testsuites>',
+      '<testsuite name="first" tests="1" failures="0" skipped="0"><testcase name="a"/></testsuite>',
+      '<testsuite name="second" tests="1" failures="1" skipped="0"><testcase name="b"><failure/></testcase></testsuite>',
+      '<!-- tests 2 -->', '<!-- fail 1 -->', '</testsuites>',
+    ),
+  });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 2,/);
+});
+
+test('RED node --test: a diagnostic that looks like a total (code 10)', () => {
+  const { status } = gate('red', 'ts', { TDD_RED_CMD: written('<testsuites>', '<testcase name="a"/>', '<!-- fail 9 -->', '<!-- tests 1 -->', '<!-- fail 0 -->', '</testsuites>') });
+
+  assert.equal(status, 10);
+});
+
+test('red-mutants node --test: a mutant killed by a passing test', () => {
+  const review = join(work, 'mutants-node.txt');
+  writeFileSync(review, '#1. [Survived] ArithmeticOperator\nsrc/game/domain/price.ts(4,10)\n');
+  const { status } = gate('red-mutants', 'ts', { TDD_REVIEW_OUTPUT: review, TDD_RED_CMD: written('<testsuites>', '<!-- tests 2 -->', '<!-- fail 0 -->', '</testsuites>') }, ['pwa/tests/game/price.unit.test.ts']);
+
+  assert.equal(status, 0);
+});
+
+test('RED node --test: a run of node --test', () => {
+  const file = join(mkdtempSync(join(work, 'node-test-')), 'suites.test.mjs');
+  writeFileSync(file, `import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+describe('first', () => { it('passes', () => {}); });
+describe('second', () => { it('fails', () => { assert.equal(1, 2); }); });
+`);
+  // NODE_TEST_CONTEXT, set by the runner of this suite, would make the inner run report to it instead of writing its file.
+  const { status, output } = gate('red', 'ts', {
+    TDD_RED_CMD: `env -u NODE_TEST_CONTEXT node --test --test-reporter=junit --test-reporter-destination="$TDD_REPORT" '${file}'`,
+  });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 2,/);
+});
+
+test('RED node --test: a test cancelled by its timeout counts as a failure', () => {
+  const { status, output } = gate('red', 'ts', { TDD_RED_CMD: written('<testsuites>', '<!-- tests 2 -->', '<!-- fail 0 -->', '<!-- cancelled 1 -->', '</testsuites>') });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 2,/);
+});
+
+test('RED report: attributes on the root tag come before the comments', () => {
+  const { status, output } = gate('red', 'ts', { TDD_RED_CMD: written('<testsuites tests="3" failures="1" errors="0">', '<!-- tests 9 -->', '<!-- fail 0 -->', '</testsuites>') });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 3,/);
+});
+
+test('RED report: the report of PHPUnit, with its totals on the first nested suite', () => {
+  const { status, output } = gate('red', 'api', { TDD_RED_CMD: written('<testsuites>', '<testsuite name="unit" tests="3" failures="1" errors="0">', '</testsuite>', '</testsuites>') });
+
+  assert.equal(status, 0);
+  assert.match(output, /1 test failure\(s\) out of 3,/);
+});
+
+test('RED report: a report without totals (code 12)', () => {
+  const { status } = gate('red', 'ts', { TDD_RED_CMD: written('<testsuites></testsuites>') });
+
+  assert.equal(status, 12);
+});
