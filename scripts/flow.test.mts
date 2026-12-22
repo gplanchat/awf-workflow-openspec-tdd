@@ -585,6 +585,25 @@ test('flow-gate runs the premerge gate for propose and update only, between leve
   assert.match(block(text, 'levels'), /^ {4}on_success: premerge$/m);
 });
 
+// Checks that an instruction file of the drafting agent excludes the criteria that need the merge, whatever its line breaks.
+function excludesMergeCriteria(path: string): string {
+  const text = readFileSync(join(WORKFLOWS, '..', path), 'utf8').replace(/\s+/g, ' ');
+  const missing = ['before the merge', '/flow:sync', '/flow:archive', 'premerge'].filter((part) => !text.includes(part));
+  assert.deepEqual(missing, [], `${path} does not mention: ${missing.join(', ')}`);
+  return text;
+}
+
+test('the instructions of a new change exclude a criterion that needs the merge, and do not ask for the main specs synced', () => {
+  const skill = excludesMergeCriteria('skills/openspec-propose/SKILL.md');
+  assert.ok(!skill.includes('main specs synced'), 'skills/openspec-propose/SKILL.md still asks for "main specs synced"');
+  excludesMergeCriteria('prompts/flow-agent.md');
+});
+
+test('the instructions of a revision exclude a criterion that needs the merge', () => {
+  excludesMergeCriteria('skills/openspec-update-change/SKILL.md');
+  excludesMergeCriteria('prompts/flow-agent.md');
+});
+
 test('gate deltas returns 0 without a delta and 30 with a requirement that is too long', () => {
   const root = project();
   assert.equal(flow(root, 'gate', 'deltas', 'existing').code, 0);
