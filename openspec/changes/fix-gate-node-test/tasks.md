@@ -21,8 +21,8 @@
 
 ## 3. Gate premerge (design D3)
 
-- [ ] 3.1 Add `check-premerge <change>` to `scripts/openspec-tasks.mts` (header comment, usage message, class `CriterionNeedsSync` extending `DodGateRefused` with the message of D3, pattern of D3 on the command of each criterion), the gate `premerge` to `scripts/flow.sh` (header comment, title of D3, list of the unknown gate message), and the state `premerge` to `workflows/flow-gate.yaml`, version 1.4.0: `levels` goes to `premerge` on success, `premerge` goes to `waivers`, with the `propose|update` filter of `levels`
-  - [ ] 3.1.1 [ts] [functional] In `scripts/flow.test.mts`: one test per scenario of the requirement "A criterion that runs the sync check fails the premerge gate", through the helper `flow` on the change `existing`, like the tests of `manual`; `premerge` added to `GATES` between `levels` and `waivers`; a test on the `propose|update` filter of the state `premerge`, like the one of `levels`. Then change the two scripts and the workflow
+- [x] 3.1 Add `check-premerge <change>` to `scripts/openspec-tasks.mts` (header comment, usage message, class `CriterionNeedsSync` extending `DodGateRefused` with the message of D3, pattern of D3 on the command of each criterion), the gate `premerge` to `scripts/flow.sh` (header comment, title of D3, list of the unknown gate message), and the state `premerge` to `workflows/flow-gate.yaml`, version 1.4.0: `levels` goes to `premerge` on success, `premerge` goes to `waivers`, with the `propose|update` filter of `levels`
+  - [x] 3.1.1 [ts] [functional] In `scripts/flow.test.mts`: one test per scenario of the requirement "A criterion that runs the sync check fails the premerge gate", through the helper `flow` on the change `existing`, like the tests of `manual`; `premerge` added to `GATES` between `levels` and `waivers`; a test on the `propose|update` filter of the state `premerge`, like the one of `levels`. Then change the two scripts and the workflow
 
 ## 4. Drafting instructions and documentation (design D4)
 

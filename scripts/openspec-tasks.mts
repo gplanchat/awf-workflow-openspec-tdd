@@ -21,6 +21,7 @@
 //   openspec-tasks.sh check-baseline|check-manual <change> --report-only   lists the gaps without failing (code 0)
 //   openspec-tasks.sh check-manual <change>  fails (30) if a criterion or an open manual task without a command does not carry "Manual"
 //   openspec-tasks.sh check-levels <change>  fails (30) if an open slice of a language that declares `levels` has no level tag, or one it does not declare
+//   openspec-tasks.sh check-premerge <change>  fails (30) if a criterion, checked or not, runs the sync check (`flow.sh gate synced`), which only passes after the merge
 //   openspec-tasks.sh pyramid <change>       JSON: test files per level, for each language that declares `levels`, in the project and in the change
 //   openspec-tasks.sh verify-dod <change> --replay   reruns the command of every criterion, checked ones included, without touching the boxes (code 30 at the first failure)
 //   openspec-tasks.sh dod-fingerprint <change> [expected]   SHA-256 of the Definition of Done section; with an expected fingerprint, fails (30) if it differs
@@ -80,7 +81,7 @@ export abstract class OpenspecTasksError extends Error {
 
 export class UsageError extends OpenspecTasksError {
   public constructor() {
-    super('Usage: openspec-tasks.sh list|ids|close-reviews|commit-checks|record-run-tasks|dod|verify-dod|check-deltas|check-synced|prune-specs|branch|check-name <change> | check-dod <change> <id> | batches <change> [--max-tasks N] | check <change> <id> | get <change> <id> <field> | report <change> <done|failed> | task-report <change> <id> <done|failed|skipped>.');
+    super('Usage: openspec-tasks.sh list|ids|close-reviews|commit-checks|record-run-tasks|dod|verify-dod|check-deltas|check-synced|check-premerge|prune-specs|branch|check-name <change> | check-dod <change> <id> | batches <change> [--max-tasks N] | check <change> <id> | get <change> <id> <field> | report <change> <done|failed> | task-report <change> <id> <done|failed|skipped>.');
   }
 }
 
@@ -160,6 +161,13 @@ export class BaselineBroken extends DodGateRefused {
 export class UndeclaredManualCriterion extends DodGateRefused {
   public constructor(change: string, ids: readonly string[]) {
     super('A criterion or a manual task without a command must carry the "Manual" mention: add "Verified by: `command`" (or "Vérifié par : `command`") or the mention.', change, ids);
+  }
+}
+
+/** A criterion runs the sync check: the final review runs it before the merge, /flow:sync carries the deltas after it. */
+export class CriterionNeedsSync extends DodGateRefused {
+  public constructor(change: string, ids: readonly string[]) {
+    super('A Definition of Done criterion runs the sync check, which cannot pass: the final review of /flow:apply runs the criteria before the merge into main, and /flow:sync carries the deltas into the main specs after it. Remove the criterion from tasks.md, and from the Definition of Done baseline of openspec/config.yaml when it comes from there: /flow:sync checks the main specs itself.', change, ids);
   }
 }
 
@@ -775,6 +783,13 @@ export function undeclaredManual(list: readonly Criterion[]): Criterion[] {
   return list.filter((criterion) => criterion.command === null && !/\b(?:Manual|Manuel)\b/i.test(criterion.text));
 }
 
+const SYNC_CHECK = /\bflow\.sh["']?\s+gate\s+["']?synced\b/;
+
+/** Criteria whose command runs the sync check, checked or not. */
+export function syncCriteria(list: readonly Criterion[]): Criterion[] {
+  return list.filter((criterion) => criterion.command !== null && SYNC_CHECK.test(criterion.command));
+}
+
 /** Criteria open in `before` and checked in `after`. */
 export function newlyChecked(before: readonly Criterion[], after: readonly Criterion[]): string[] {
   return after.filter((now) => now.done && before.some((was) => was.id === now.id && !was.done)).map((now) => now.id);
@@ -1377,6 +1392,11 @@ export function run(argv: string[]): string {
     if (ids.length > 0 && id === REPORT_ONLY) return `Criteria or manual tasks without a command or "Manual": ${ids.join(' ')}.\n`;
     if (ids.length > 0) throw new UndeclaredManualCriterion(change, ids);
     return 'Every criterion and manual task without a command carries the "Manual" mention.\n';
+  }
+  if (command === 'check-premerge' && id === undefined) {
+    const ids = syncCriteria(criteria(read(change))).map((criterion) => criterion.id);
+    if (ids.length > 0) throw new CriterionNeedsSync(change, ids);
+    return 'No Definition of Done criterion runs the sync check.\n';
   }
   if (command === 'check-deltas' && id === undefined) return checkDeltas(change);
   if (command === 'check-synced' && id === undefined) return checkSynced(change);
