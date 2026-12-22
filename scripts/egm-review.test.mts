@@ -1,4 +1,5 @@
 // flow-review and egm-review.sh: the EGM reviewers run by a fake agent, the report, the question and the resume.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

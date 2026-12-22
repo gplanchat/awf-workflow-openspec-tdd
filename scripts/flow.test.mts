@@ -1,4 +1,5 @@
 // flow.sh: unit subcommands, tried on a throwaway git repository. No agent runs.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -414,7 +415,7 @@ test('report exits 2 for invalid arguments and writes no report', () => {
 // flow-gate and flow-commit: the five drafting workflows call them through call_workflow.
 const WORKFLOWS = join(dirname(FLOW), '..', 'workflows');
 const DRAFTING = ['propose', 'update', 'sync', 'archive', 'accept'];
-const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'manual', 'levels', 'waivers'];
+const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'manual', 'levels', 'premerge', 'waivers'];
 
 for (const name of DRAFTING) {
   test(`flow-${name} calls flow-gate and flow-commit through call_workflow`, () => {
@@ -536,6 +537,71 @@ test('flow-gate runs the levels gate for propose and update only', () => {
 test('flow-gate runs the manual gate for propose and update only', () => {
   const manual = block(readFileSync(join(WORKFLOWS, 'flow-gate.yaml'), 'utf8'), 'manual');
   assert.match(manual, /case '\{\{\.inputs\.command\}\}' in propose\|update\) ;; \*\) exit 0 ;; esac/);
+});
+
+// Runs the premerge gate on the change "existing" with this tasks.md.
+function premerge(tasks: string) {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/existing/tasks.md'), tasks);
+  return flow(root, 'gate', 'premerge', 'existing');
+}
+
+test('gate premerge returns 30 for a criterion that runs the sync check, checked or not, names it and says why and what to do', () => {
+  for (const box of [' ', 'x']) {
+    const run = premerge(`## Definition of Done\n\n- [ ] D1 The suite passes. Verified by: \`make test\`\n- [${box}] D3 Main specs synced. Verified by: \`bash scripts/flow.sh gate synced existing\`\n`);
+    assert.equal(run.code, 30, run.out);
+    for (const part of [/\bD3\b/, /\/flow:sync/, /before the merge/, /tasks\.md/, /openspec\/config\.yaml/]) assert.match(run.out, part);
+    assert.doesNotMatch(run.out, /\bD1\b/);
+  }
+});
+
+test('gate premerge returns 30 for a sync check whose script path is quoted', () => {
+  const run = premerge('## Definition of Done\n\n- [ ] D1 Main specs synced. Verified by: `bash "$PACK/scripts/flow.sh" gate synced existing`\n');
+  assert.equal(run.code, 30, run.out);
+  assert.match(run.out, /\bD1\b/);
+});
+
+test('gate premerge returns 0 for a criterion that runs another gate', () => {
+  const run = premerge('## Definition of Done\n\n- [ ] D1 The deltas are valid. Verified by: `bash scripts/flow.sh gate deltas existing`\n');
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate premerge returns 0 for a sync check cited by a task outside the Definition of Done', () => {
+  const run = premerge('## Definition of Done\n\n- [ ] D1 The suite passes. Verified by: `make test`\n\n## 1. Docs\n\n- [ ] 1.1 [docs] Describe the sync. Verified by: `bash scripts/flow.sh gate synced existing`\n');
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate premerge returns 0 for a change without a Definition of Done', () => {
+  const run = premerge('## 1. Docs\n\n- [ ] 1.1 [docs] Rewrite the README. Verified by: `test -f README.md`\n');
+  assert.equal(run.code, 0, run.out);
+});
+
+test('flow-gate runs the premerge gate for propose and update only, between levels and waivers', () => {
+  const text = readFileSync(join(WORKFLOWS, 'flow-gate.yaml'), 'utf8');
+  const state = block(text, 'premerge');
+  assert.match(state, /case '\{\{\.inputs\.command\}\}' in propose\|update\) ;; \*\) exit 0 ;; esac/);
+  assert.match(state, /flow\.sh gate premerge .*\|\| echo premerge >> \.awf\/status\/flow-gate\.failed$/m);
+  assert.match(state, /^ {4}on_success: waivers$/m);
+  assert.match(block(text, 'levels'), /^ {4}on_success: premerge$/m);
+});
+
+// Checks that an instruction file of the drafting agent excludes the criteria that need the merge, whatever its line breaks.
+function excludesMergeCriteria(path: string): string {
+  const text = readFileSync(join(WORKFLOWS, '..', path), 'utf8').replace(/\s+/g, ' ');
+  const missing = ['before the merge', '/flow:sync', '/flow:archive', 'premerge'].filter((part) => !text.includes(part));
+  assert.deepEqual(missing, [], `${path} does not mention: ${missing.join(', ')}`);
+  return text;
+}
+
+test('the instructions of a new change exclude a criterion that needs the merge, and do not ask for the main specs synced', () => {
+  const skill = excludesMergeCriteria('skills/openspec-propose/SKILL.md');
+  assert.ok(!skill.includes('main specs synced'), 'skills/openspec-propose/SKILL.md still asks for "main specs synced"');
+  excludesMergeCriteria('prompts/flow-agent.md');
+});
+
+test('the instructions of a revision exclude a criterion that needs the merge', () => {
+  excludesMergeCriteria('skills/openspec-update-change/SKILL.md');
+  excludesMergeCriteria('prompts/flow-agent.md');
 });
 
 test('gate deltas returns 0 without a delta and 30 with a requirement that is too long', () => {

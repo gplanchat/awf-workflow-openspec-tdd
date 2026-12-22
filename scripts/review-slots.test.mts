@@ -1,3 +1,4 @@
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -8,8 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-slots.sh');
 const work = mkdtempSync(join(tmpdir(), 'review-slots-'));
-// The launcher may tune the queue (priority, dry run): these settings stay out of the tests.
-for (const name of Object.keys(process.env)) if (/^TDD_(REVIEW_|DRY_RUN$)/.test(name)) delete process.env[name];
 after(() => rmSync(work, { recursive: true, force: true }));
 
 // Direct call of the script: `args` carries the subcommand and the command to run.

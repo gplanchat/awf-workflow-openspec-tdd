@@ -1,5 +1,6 @@
 // go-test-junit.sh: JUnit report from the output of `go test -json`. The outputs are fixtures recorded with Go 1.27
 // (no Go toolchain needed here).
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

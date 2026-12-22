@@ -1,6 +1,7 @@
 // Flow control of apply-change.yaml, tried with awf on a throwaway project. The real tdd-slice and free-task workflows
 // (which start agents) are replaced by doubles that log their input and fail on demand.
 // The tests are skipped when awf is not installed.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

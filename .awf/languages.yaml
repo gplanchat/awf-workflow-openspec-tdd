@@ -1,8 +1,6 @@
 # .awf/languages.yaml: registry of the openspec-tdd pack repository
 # The tests are TypeScript files under scripts/, run by node --test (Node 24).
 # The repository has no package.json: node --test is the only review tool.
-# The repository is the pack itself: each test command first removes the TDD_* variables that the gate exports,
-# because the tests of the pack read them.
 ts:
   workflow: tdd-slice-ts
   strong_keywords:
@@ -22,19 +20,17 @@ ts:
     unit: '\.unit\.test\.mts$'
     functional: '^scripts/.*\.test\.mts$'
     integration: '\.integration\.test\.mts$'
-  test: env $(compgen -e | grep -E "^(TDD_|AWF_AGENT_STEP$)" | sed "s/^/-u /") node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit.xml scripts/*.test.mts
-  review: env $(compgen -e | grep -E "^(TDD_|AWF_AGENT_STEP$)" | sed "s/^/-u /") node --test scripts/*.test.mts
+  test: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit.xml scripts/*.test.mts
+  review: node --test scripts/*.test.mts
   report: reports/gate-red.xml
-  # node --test writes the totals of its JUnit report in comments; the gate reads them from the attributes of
-  # <testsuites>, so the command copies them there.
-  red: 'env $(compgen -e | grep -E "^(TDD_|AWF_AGENT_STEP$)" | sed "s/^/-u /") node --test --test-reporter=junit --test-reporter-destination={report} {files}; s=$?; t=$(grep -oE "<!-- tests [0-9]+" {report} | tr -dc 0-9); f=$(grep -oE "<!-- fail [0-9]+" {report} | tr -dc 0-9); sed -i "0,/<testsuites>/s//<testsuites tests=\"$t\" failures=\"$f\" errors=\"0\">/" {report}; exit $s'
+  red: node --test --test-reporter=junit --test-reporter-destination={report} {files}
   strip: ''
   checks:
-    nodetest: env $(compgen -e | grep -E "^(TDD_|AWF_AGENT_STEP$)" | sed "s/^/-u /") node --test scripts/*.test.mts
+    nodetest: node --test scripts/*.test.mts
   last: nodetest
   review_steps: [nodetest]
   merge_checks:
-    nodetest: env $(compgen -e | grep -E "^(TDD_|AWF_AGENT_STEP$)" | sed "s/^/-u /") make test
+    nodetest: make test
   suite_report: reports/junit.xml
 docs:
   workflow: free-task

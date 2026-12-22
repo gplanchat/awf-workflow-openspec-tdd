@@ -52,7 +52,7 @@ flowchart TD
 
   subgraph specify["2. Specify, on branch docs/propose-&lt;change&gt;"]
     PROP["/flow:propose<br/>flow-propose: drafting agent"]
-    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, manual tasks, levels"}
+    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, manual tasks, levels,<br/>premerge"}
     REV["/flow:review<br/>flow-review: 7 EGM reviewers"]
     DEC{"Blockers?"}
     RES["/flow:resolve, /flow:update<br/>flow-resolve, flow-update: drafting agent"]
@@ -204,7 +204,7 @@ awf init    # once per project: creates .awf/, which awf workflow install requir
 awf workflow install gplanchat/awf-workflow-openspec-tdd
 ```
 
-Add `--global` to install it for every project, or `@0.14.0` to pin a version. Then check the installation:
+Add `--global` to install it for every project, or `@0.14.1` to pin a version. Then check the installation:
 
 ```bash
 awf workflow info openspec-tdd
@@ -296,7 +296,10 @@ A code task in `tasks.md` is declared in slices. The tag in brackets is a key of
 - A task without slices is a manual task: an agent carries it out, and its `Verified by:` command decides whether its
   box gets checked. Write `Verified by: Manual` when no command exists: the gates of `flow-propose` and `flow-update`
   fail on a manual task with neither, and `flow-apply` lists such a task under `skipped` in its report.
-- Each criterion of the Definition of Done carries its check command, or `Manual`.
+- Each criterion of the Definition of Done carries its check command, or `Manual`. The final review of `/flow:apply`
+  runs the criteria before the merge into `main`, so write no criterion that needs the merge, `/flow:sync` or
+  `/flow:archive`. The `premerge` gate of `flow-propose` and `flow-update` fails on a criterion that runs
+  `flow.sh gate synced`: `/flow:sync` checks the main specs itself.
 
 ## Workflows
 
