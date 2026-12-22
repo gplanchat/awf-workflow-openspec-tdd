@@ -1,5 +1,6 @@
 // The Claude Code plugin of the repository (claude-plugin/): manifests, commands that call workflows of the pack,
 // and the hook that guards the waiver registry.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

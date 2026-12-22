@@ -1,5 +1,6 @@
 // cargo-test-junit.sh: JUnit report from the text output of `cargo test` on stable Rust (no cargo needed here, the
 // output is a fixture).
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

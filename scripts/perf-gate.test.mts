@@ -1,5 +1,6 @@
 // perf-gate.sh: baseline at the start of a performance slice, then target and tolerance check. The `perf` command of
 // the test registry reads the measurement of each benchmark from a file the test writes.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

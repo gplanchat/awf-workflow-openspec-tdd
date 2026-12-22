@@ -1,4 +1,5 @@
 // flow-resolve: the request it hands to flow-update, replaced here by a stub that records it.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

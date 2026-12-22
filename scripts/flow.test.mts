@@ -1,4 +1,5 @@
 // flow.sh: unit subcommands, tried on a throwaway git repository. No agent runs.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

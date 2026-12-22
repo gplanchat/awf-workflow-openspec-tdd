@@ -1,3 +1,4 @@
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -11,8 +12,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'tdd-gate.sh');
 const FIXTURE = join(dirname(SCRIPT), 'fixtures', 'project');
 process.env.OPENSPEC_ROOT = FIXTURE;
 const work = mkdtempSync(join(tmpdir(), 'tdd-gate-'));
-// The launcher may limit the load (TDD_NICE, TDD_CPU_PERCENT): these settings must not enter the expected commands.
-for (const name of ['TDD_NICE', 'TDD_CPU_PERCENT', 'TDD_MEMORY_MAX', 'DATABASE_URL']) delete process.env[name];
+// The shell may export a database URL: it must not enter the expected commands.
+delete process.env.DATABASE_URL;
 after(() => rmSync(work, { recursive: true, force: true }));
 
 const report = (tests: number, failures: number, errors = 0) =>

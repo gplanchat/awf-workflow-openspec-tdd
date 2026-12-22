@@ -1,4 +1,5 @@
 // The git defaults of commands.sh and the dispatch to .awf/commands.yaml, run in throwaway git repositories.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

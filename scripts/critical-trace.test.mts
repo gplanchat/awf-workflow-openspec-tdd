@@ -1,5 +1,6 @@
 // critical-trace.sh: each scenario marked `critical:` in the specs of a change is linked to a test by
 // `// scenario: <exact title>`, under the `tests` patterns or the `harness_paths` of the language.
+import './test-env.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
