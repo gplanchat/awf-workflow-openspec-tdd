@@ -2,7 +2,7 @@
 
 ## Definition of Done
 
-- [ ] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
+- [x] D1 The REVIEW phase passes at the thresholds of the project. Verified by: Manual
 - [x] D2 The README describes the missing-decision report, the update of the proposal branch, the global pack, the gate `boxes` and the files that a new review keeps. Verified by: `grep -q 'missing-decision.md' README.md && grep -q 'up to date with' README.md && grep -q 'pack: global' README.md && grep -q 'DoD, boxes' README.md && grep -q 'goldfish_review_report.md' README.md`
 - [x] D3 The whole suite passes. Verified by: `make test`
 - [x] D4 The pack and the plugin flow are 0.14.2. Verified by: `grep -q '^version: "0.14.2"' manifest.yaml && grep -q '^PACK_VERSION=0.14.2 ' claude-plugin/scripts/setup.sh && grep -q '"version": "0.14.2"' claude-plugin/.claude-plugin/plugin.json`
