@@ -1,7 +1,7 @@
 ---
 description: Work through the findings of the EGM review of a change with you, then apply the approved fixes through flow-resolve and review again
 argument-hint: <change>
-allowed-tools: Bash(awf run openspec-tdd/flow-resolve:*), Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Bash(cat:*), Bash(ls:*), Read, Grep, Glob
+allowed-tools: Bash(awf run openspec-tdd/flow-resolve:*), Bash(awf run openspec-tdd/flow-review:*), Bash(awf resume:*), Bash(cat:*), Bash(ls:*), Read, Write, Grep, Glob
 ---
 
 Resolve the findings of an EGM review: for each finding, you propose a fix or contest it, the user decides, and the
@@ -21,7 +21,9 @@ approved fixes go to `flow-resolve`, which hands them to `flow-update`, whose ga
 
 4. Read `<EGM>/skills/egm-resolve/SKILL.md` and follow it on the findings of `review.md`, Blockers first, with these
    differences:
-   - edit no file yourself: write each approved fix as one line of a list;
+   - edit no file of the change yourself: write each approved fix as one line of a list;
+   - save the report of `egm-resolve` as `.awf/status/egm/goldfish_review_report.md` and the list of approved fixes as
+     `.awf/status/egm/approved-fixes.md`, in the folder of step 2: a new review keeps both files;
    - the document under review is the change: `proposal.md`, `design.md`, `specs/` and `tasks.md` of
      `openspec/changes/<change>/`.
 
@@ -31,10 +33,12 @@ approved fixes go to `flow-resolve`, which hands them to `flow-update`, whose ga
    awf run openspec-tdd/flow-resolve --input change=<change> --input fixes="<approved fixes>"
    ```
 
-   Give the report of `.awf/status/flow-update.json`. If the workflow fails, show its failed phase and stop.
+   Give the report of `.awf/status/flow-update.json`. If the workflow fails, show its failed phase and stop;
+   when the phase is `agent` and `.awf/status/missing-decision.md` exists in that folder, quote it too.
 
 6. Review the change again: read `${CLAUDE_PLUGIN_ROOT}/commands/review.md` and follow its steps 2 to 5.
 
 **Guardrails**
 - Apply only the fixes the user approved, and only through `flow-resolve`.
+- Write only `.awf/status/egm/goldfish_review_report.md` and `.awf/status/egm/approved-fixes.md`.
 - No commit and no waiver outside the workflows.

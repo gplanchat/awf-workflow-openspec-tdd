@@ -1,5 +1,5 @@
 name: flow-resolve
-version: "1.0.0"
+version: "1.0.1"
 description: >-
   Resolves the findings of the EGM review of an OpenSpec change through flow-update, after flow-review. The request
   given to flow-update is the input fixes, the fixes a person approved, when it is set; otherwise the findings of the
@@ -49,7 +49,7 @@ states:
     transitions:
       - when: 'states.init.ExitCode == 20'
         goto: worktree_ready
-    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.", status: 2}
+    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.\n{{.states.init.Stderr}}", status: 2}
 
   # The approved fixes go to flow-update as they are; they never pass through a shell.
   choose:
@@ -95,11 +95,12 @@ states:
         goto: done
       - goto: update_failed
 
+  # The message carries the missing decision that stopped flow-update, if any.
   update_failed:
     type: step
-    command: "false"
+    command: bash {{.awf.scripts_dir}}/flow.sh decision; exit 1
     on_success: failed
-    on_failure: {message: "flow-update failed: see .awf/status/flow-update.json.", status: 30}
+    on_failure: {message: "flow-update failed: see .awf/status/flow-update.json.\n{{.states.update_failed.Stderr}}", status: 30}
 
   failed:
     type: terminal

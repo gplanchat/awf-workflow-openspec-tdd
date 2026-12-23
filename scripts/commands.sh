@@ -7,6 +7,9 @@
 # comment. The arguments are appended to the declared command, which runs from the current directory. See
 # examples/commands.yaml.
 #
+# The line `pack: global` of the same file is not an operation: it tells the check of /flow:setup that the project uses
+# the global openspec-tdd pack of awf instead of a copy in .awf/workflow-packs.
+#
 # Operations and their defaults:
 #   create <change>          adds the worktree .worktrees/<change> on the branch of the change (flow.sh branch: <type>/<name>),
 #                            from $BASE_BRANCH (main)

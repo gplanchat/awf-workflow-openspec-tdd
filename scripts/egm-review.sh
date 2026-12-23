@@ -5,10 +5,12 @@
 #   egm-review.sh root                      prints the EGM root: $EGM_ROOT, else the highest version installed by
 #                                           Claude Code under ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/egm/egm/;
 #                                           exit 2 when none has an agents/ directory
-#   egm-review.sh init <change>             checks the change and the EGM root, clears .awf/status/egm/ and writes
-#                                           the round to .awf/status/egm/round: 2 after a round answered revise, else
-#                                           1 (always 1 on the base branch and outside a git work tree); exit 4,
-#                                           clearing nothing, when the last round still waits for a decision
+#   egm-review.sh init <change>             checks the change and the EGM root, removes the files of the last review
+#                                           from .awf/status/egm/ (<reviewer>.json, <reviewer>.err, review.md, round),
+#                                           keeps every other file there, and writes the round to
+#                                           .awf/status/egm/round: 2 after a round answered revise, else 1 (always 1
+#                                           on the base branch and outside a git work tree); exit 4, removing nothing,
+#                                           when the last round still waits for a decision
 #   egm-review.sh decide <decision>         prints the decision: none, proceed, revise or abandon; exit 2 otherwise
 #   egm-review.sh reviewers                 JSON list of the reviewers, in the order of the EGM stages
 #   egm-review.sh brief <change> <reviewer> prints the instructions of one reviewer: the text of its persona and of its
@@ -76,6 +78,15 @@ on_proposal_branch() {
 # Conventional Comment label of each EGM severity.
 LABELS='{"Blocker": "issue (blocking)", "Major": "issue (non-blocking)", "Nit": "nitpick (non-blocking)", "Lead": "note (lead)"}'
 
+# answers: the path of each existing .awf/status/egm/<reviewer>.json, one per line, in the order of REVIEWERS. Another
+# JSON file of that folder is no answer.
+answers() {
+  local reviewer
+  for reviewer in $(jq -r '.[]' <<<"$REVIEWERS"); do
+    if [[ -f $status_dir/$reviewer.json ]]; then printf '%s\n' "$status_dir/$reviewer.json"; fi
+  done
+}
+
 # all_findings: the findings of .awf/status/egm/<reviewer>.json, with their reviewer and label, as a JSON array.
 all_findings() {
   local reviewer
@@ -97,7 +108,7 @@ record() {
   fi
   rounds=$(jq -c '.rounds // []' "$dir/egm-review.json" 2>/dev/null) || rounds='[]'
   rounds=$(jq -c --argjson round "$(jq .round "$status")" --arg commit "$(jq -r .commit "$status")" --arg run "$(jq -r .run "$status")" "$filter" <<<"$rounds")
-  if compgen -G "$status_dir/*.json" >/dev/null; then
+  if [[ -n $(answers) ]]; then
     jq --argjson findings "$(all_findings)" --argjson rounds "$rounds" '. + {report: "'"$dir"'/egm-review.md", findings: $findings, rounds: $rounds}' "$status" >"$dir/egm-review.json"
     cp "$status_dir/review.md" "$dir/egm-review.md"
   elif [[ -f $dir/egm-review.json ]]; then
@@ -167,7 +178,7 @@ op_init() {
   [[ -f openspec/changes/$change/proposal.md ]] ||
     die 2 "The change $change has no openspec/changes/$change/proposal.md here." "Run flow-review where the change is drafted, for example in .worktrees/propose-$change."
   egm_root >/dev/null || exit $?
-  local json=openspec/changes/$change/egm-review.json branch last='' run round=1
+  local json=openspec/changes/$change/egm-review.json branch last='' run round=1 reviewer
   branch=$(git branch --show-current 2>/dev/null)
   if [[ -n $branch && $branch != "${BASE_BRANCH:-main}" ]]; then
     last=$(jq -r '.rounds[-1].outcome // empty' "$json" 2>/dev/null)
@@ -179,7 +190,11 @@ op_init() {
       "If that run can no longer be resumed: delete rounds from $json, then run flow-review again."
   fi
   [[ $last == revise ]] && round=2
-  rm -rf "$status_dir" && mkdir -p "$status_dir" && echo "$round" >"$status_dir/round"
+  mkdir -p "$status_dir" && rm -f "$status_dir/review.md" "$status_dir/round" || exit 2
+  for reviewer in $(jq -r '.[]' <<<"$REVIEWERS"); do
+    rm -f "$status_dir/$reviewer.json" "$status_dir/$reviewer.err" || exit 2
+  done
+  echo "$round" >"$status_dir/round"
 }
 
 op_decide() {
@@ -295,11 +310,11 @@ check_finding() {
 }
 
 count() { # count <severity>
-  cat "$status_dir"/*.json 2>/dev/null | jq -s --arg s "$1" '[.[].findings[] | select(.severity == $s)] | length'
+  answers | xargs -r cat | jq -s --arg s "$1" '[.[].findings[] | select(.severity == $s)] | length'
 }
 
 count_downgraded() {
-  cat "$status_dir"/*.json 2>/dev/null | jq -s '[.[].findings[] | select(.downgraded)] | length'
+  answers | xargs -r cat | jq -s '[.[].findings[] | select(.downgraded)] | length'
 }
 
 write_status() { # write_status <change> <run> <status>
@@ -393,7 +408,7 @@ op_findings() {
   check_change "$change"
   case $which in blocking | all) ;; *) die 2 "Give blocking or all, not \"$which\"." ;; esac
   recorded=openspec/changes/$change/egm-review.json
-  if compgen -G "$status_dir/*.json" >/dev/null; then
+  if [[ -n $(answers) ]]; then
     findings=$(all_findings)
   elif [[ -f $recorded ]]; then
     findings=$(jq -c '.findings // []' "$recorded")

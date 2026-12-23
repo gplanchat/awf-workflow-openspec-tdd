@@ -18,12 +18,19 @@ The check of the current repository:
 2. Otherwise each line names a missing item and ends with `Fix: <command>` or `Propose: languages`. Show the list, then
    run the `Fix:` commands one at a time, in the order of the list. Each command asks for the user's permission: when
    the user declines one, skip it and go on with the next. When a command fails, quote its message and stop.
+   For the line on a pack installed outside the project only, ask the user first whether to install the pack in the
+   project (run its `Fix:`) or to keep the global one, which an agent confined to the project cannot read. To keep it,
+   write the line `pack: global` in `.awf/commands.yaml` once the user approves (create the file if needed, keep its
+   other lines), and skip the `Fix:`.
 
 3. If the list holds `Propose: languages`, draft the registry once the `Fix:` commands are done (the reference
    material comes with the pack):
    - Read the reference material of the installed pack: `.awf/workflow-packs/openspec-tdd/examples/languages.yaml`
      (the meaning of every key in its header, PHP, TypeScript, Three.js and Go entries) and
-     `.awf/workflow-packs/openspec-tdd/examples/languages-rust.yaml` (Rust).
+     `.awf/workflow-packs/openspec-tdd/examples/languages-rust.yaml` (Rust). When `.awf/commands.yaml` has
+     `pack: global` and the project has no copy of the pack, these files and `{pack_scripts}` are in
+     `${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs/openspec-tdd/`; when the session cannot read that folder,
+     read the examples from the repository of the pack on GitHub (`gplanchat/awf-workflow-openspec-tdd`).
    - Inventory the languages of the repository and the directory of each one. For each, find the test tools already
      in place in the project's own files (composer.json, package.json, Makefile, go.mod, Cargo.toml, pyproject.toml,
      CI configuration, compose files, wrapper scripts): test runner and its configuration (phpunit.xml,
@@ -63,7 +70,8 @@ The check of the current repository:
      `checks` and of `merge_checks` (the same command once), and `mutation_cmd`. Replace the marks first: `{files}`
      with one existing test file of the language, `{report}` with the value of `report`, `{sources}` with one
      production file that a `mutation` pattern matches, `{cpus}` with 1, `{mem_wrap}` with nothing, `{root}` with
-     the root, `{scripts}` with `.awf/scripts` and `{pack_scripts}` with `.awf/workflow-packs/openspec-tdd/scripts`;
+     the root, `{scripts}` with `.awf/scripts` and `{pack_scripts}` with `.awf/workflow-packs/openspec-tdd/scripts`
+     (with `pack: global`, the `scripts` folder of the global pack given above);
      a check whose value is another key (`'{mutation}'`) runs that key's command. Stop a command after 10 minutes.
      Report a table: language, level, command, passes or fails, and for a failure its cause read from the output and
      what the project needs (a dev dependency, a configuration file, a type package). `red` passes when it exits with
@@ -82,5 +90,6 @@ The check of the current repository:
 **Guardrails**
 - Run only the check and the `Fix:` commands it prints, unchanged.
 - Do not install anything the check does not list, except the missing tools of step 3, each after the user approves
-  its command. The only file you write yourself is `.awf/languages.yaml`, after the user approves it; run the
-  registry commands only once it is written, and do not edit any other file.
+  its command. The only files you write yourself are `.awf/languages.yaml` and the line `pack: global` of
+  `.awf/commands.yaml`, each after the user approves it; run the registry commands only once the registry is written,
+  and do not edit any other file.

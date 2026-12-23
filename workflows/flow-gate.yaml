@@ -1,5 +1,5 @@
 name: flow-gate
-version: "1.4.0"
+version: "1.5.0"
 description: >-
   Gates shared by the drafting workflows flow-propose, flow-update and flow-sync, called through call_workflow from
   the change's worktree. Each gate is a subcommand of flow.sh. A failed gate does not stop the run: its name is
@@ -56,6 +56,15 @@ states:
     type: step
     command: |
       bash {{.awf.scripts_dir}}/flow.sh gate dod {{.inputs.change}} >> .awf/status/flow-gate.log 2>&1 || echo dod >> .awf/status/flow-gate.failed
+    on_success: boxes
+    on_failure: failed
+
+  # Drafting only, like manual: a box that no tool reads would never run nor block the archive.
+  boxes:
+    type: step
+    command: |
+      case '{{.inputs.command}}' in propose|update) ;; *) exit 0 ;; esac
+      bash {{.awf.scripts_dir}}/flow.sh gate boxes {{.inputs.change}} >> .awf/status/flow-gate.log 2>&1 || echo boxes >> .awf/status/flow-gate.failed
     on_success: manual
     on_failure: failed
 

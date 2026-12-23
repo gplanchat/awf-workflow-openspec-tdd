@@ -52,7 +52,7 @@ flowchart TD
 
   subgraph specify["2. Specify, on branch docs/propose-&lt;change&gt;"]
     PROP["/flow:propose<br/>flow-propose: drafting agent"]
-    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, manual tasks, levels,<br/>premerge"}
+    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, boxes, manual tasks, levels,<br/>premerge"}
     REV["/flow:review<br/>flow-review: 7 EGM reviewers"]
     DEC{"Blockers?"}
     RES["/flow:resolve, /flow:update<br/>flow-resolve, flow-update: drafting agent"]
@@ -204,11 +204,26 @@ awf init    # once per project: creates .awf/, which awf workflow install requir
 awf workflow install gplanchat/awf-workflow-openspec-tdd
 ```
 
-Add `--global` to install it for every project, or `@0.14.1` to pin a version. Then check the installation:
+Add `--global` to install it for every project, or `@0.14.2` to pin a version. Then check the installation:
 
 ```bash
 awf workflow info openspec-tdd
 ```
+
+By default, the check of `/flow:setup`, in the [Claude Code plugin](#drive-the-workflows-from-claude-code), requires the
+pack in the project and reports one installed with `--global` only. To keep the global pack, add this line to
+`.awf/commands.yaml` in the main worktree:
+
+```yaml
+pack: global
+```
+
+As long as the project has no copy in `.awf/workflow-packs/openspec-tdd`, the check then accepts a global pack whose
+version is at least the one that the plugin calls. It still reports an older global pack, or no pack at all, with an
+install command that holds `--global`. If the project has a copy, the check reads that copy and ignores the line.
+
+An agent confined to the project cannot read the skills of a global pack outside a workflow. If your agents are
+confined, install the pack in the project.
 
 ## Configure your project
 
@@ -217,7 +232,7 @@ The pack calls no project tool directly. It reads two files at the root of your 
 | File | Required | Content |
 |---|---|---|
 | `.awf/languages.yaml` | yes | The language registry: for each language key, the slice workflow, the test file patterns, and the commands for RED, GREEN, each review tool and the merge checks. |
-| `.awf/commands.yaml` | no | The command contract: replaces the git defaults for worktrees, merges and parallel tasks. |
+| `.awf/commands.yaml` | no | The command contract: replaces the git defaults for worktrees, merges and parallel tasks. The line `pack: global` states that the project uses the [global pack](#install). |
 
 Start from the examples:
 
@@ -285,6 +300,11 @@ A code task in `tasks.md` is declared in slices. The tag in brackets is a key of
   - [ ] 2.1.2 [ts] [functional] The cart page shows the total
 ```
 
+- Write one box per line. The `boxes` gate of `flow-propose` and `flow-update` fails on any box outside the three forms
+  that the tools read, and gives the line numbers. Put a box that the text only cites between backticks. The forms:
+  - a task, at the start of the line: `- [ ] <n>.<n> text`;
+  - a slice, after exactly two spaces: `  - [ ] <n>.<n>.<n> [<language>] text`;
+  - a criterion, at the start of the line, in the Definition of Done section: `- [ ] D<n> text`.
 - A slice tagged `[critical]` next to its language gets the extra review tools of `critical_steps`.
 - A slice declares its test level next to its language, `[php] [unit]`, `[functional]` or `[integration]`, when the
   language's entry in `.awf/languages.yaml` has `levels` (one path pattern per level). The `levels` gate of
@@ -317,6 +337,43 @@ Run a workflow with `awf run openspec-tdd/<workflow>`. The usual entry points:
 | `flow-archive` | Replays the Definition of Done and archives the change. |
 | `flow-waive` | Records your waiver of a failed gate for a change, 30 days at most. Run it from your terminal. |
 | `flow-explore` | Prints the repository context (`step=start`) and checks that an exploration session wrote nothing under `openspec/` (`step=finish`). |
+
+`flow-propose` and `flow-update` stop before the gates when a decision is missing: the request is empty, it contradicts the
+existing change or a decision already taken, or it leaves open a structuring choice that nobody made. The drafting agent
+then writes two lines to `.awf/status/missing-decision.md`, in the folder where the workflow runs, and the message of the
+workflow shows them:
+
+```text
+Decision: <the missing decision, or the two that contradict each other, with where each one is written>
+Question: <the question to answer, with the possible answers>
+```
+
+The report, `.awf/status/flow-propose.json` or `flow-update.json`, has the phase `agent` and 0 `attempts`, since no gate
+ran. Nothing is committed. To go on, add the answer to the request, then run the same workflow again in the same folder;
+the new run deletes the file before its agent starts:
+
+```bash
+cd .worktrees/propose-<change>
+awf run openspec-tdd/flow-propose --input change=<change> --input request="<your request, with the answer>"
+```
+
+Started from the root of the repository, `flow-propose`, `flow-update`, `flow-resolve`, `flow-sync` and `flow-archive`
+bring an existing branch `docs/propose-<change>` up to date with the local base branch (`BASE_BRANCH`, `main` by
+default), then give the command to run again inside `.worktrees/propose-<change>`. The update is a fast-forward when the
+branch has no commit of its own, a merge commit otherwise. It fetches nothing: pull the base branch first if the remote
+is ahead.
+
+When the branch is behind and the only uncommitted files are the `egm-review.json` and `egm-review.md` of the change, the
+workflow commits them before the update. Other uncommitted files and conflicts stop the workflow, and its message gives
+the reason:
+
+| Cause | State of the branch | What to do |
+|---|---|---|
+| The worktree has other uncommitted files, untracked files included | Nothing is committed or merged. | Commit or remove these files, then run again from the root. |
+| The merge conflicts | The merge is aborted; the commit of the two review files stays. The message lists the files in conflict. | Run `cd .worktrees/propose-<change> && git merge main` (or your base branch), resolve and commit, then run again. |
+
+`flow-accept`, a run started inside the worktree and a [Susan run](#run-the-workflows-in-a-susan-run) take the branch as
+it is. To work on the latest base branch, start from the root.
 
 To merge a change that `flow-apply` applied, run the merge operation of the command contract from the root of main.
 It runs the merge checks of the registry, and aborts the merge when one fails:
@@ -375,12 +432,22 @@ awf resume <run> --from check --input egm_decision=proceed
 `proceed` accepts the change with its Blockers; `revise` and `abandon` end the run in the state `declined`. To file the
 question elsewhere, a dashboard for example, declare `ask` in `.awf/commands.yaml`.
 
+**Files of a review.** When it starts a round, `flow-review` removes from `.awf/status/egm/` the files of the previous
+review: `<reviewer>.json` and `<reviewer>.err` of each reviewer, `review.md` and `round`. It keeps every other file of
+that folder. `/flow:resolve` saves two files there, in the folder where the change is drafted
+(`.worktrees/propose-<change>` when it exists, otherwise the root of the repository):
+
+- `.awf/status/egm/goldfish_review_report.md`: the report of the EGM skill `egm-resolve`;
+- `.awf/status/egm/approved-fixes.md`: the list of the fixes you approved.
+
 **Rounds.** On any branch other than `${BASE_BRANCH:-main}`, `flow-review` records the report in the change,
 `openspec/changes/<change>/egm-review.json` and `egm-review.md`, and appends to `rounds` in `egm-review.json` one entry
 per round, `{round, commit, run, outcome}`. The outcome is `clean` or `waiting` after the report, then `accepted`,
 `revise` or `abandoned` after your answer. In a local run (without `NEXUS_AGENT_RUN_ID`), the two files stay
-uncommitted in the change until the next commit of the flow; in a Susan run, they are committed alone. On the base
-branch, on a detached `HEAD` and outside a git work tree, nothing is written in the change, and every review is round 1.
+uncommitted in the change until the next commit of the flow. That commit holds these two files only when a workflow
+started from the root [updates a proposal branch](#workflows) that is behind the base branch. In a Susan run, they are
+committed alone. On the base branch, on a detached `HEAD` and outside a git work tree, nothing is written in the change,
+and every review is round 1.
 
 A review after a `revise` is round 2: the reviewer brief holds the findings of round 1 and the diff of the change since
 the commit of round 1, and the question offers `proceed` and `abandon` only. No third round starts. To start the review
@@ -472,6 +539,11 @@ without waiting for the answer, and its output becomes the message of the termin
 not change the outcome. Resume the run with `awf resume <id> --from <step> --input <name>=<answer>`, with the input
 named by `--input` (`egm_decision` for `flow-review`), whatever name your dashboard gives the answer.
 
+**Missing decision.** When `flow-propose` or `flow-update` stops on a [missing decision](#workflows), the message of the
+run carries the decision and the question, and so does the message of `flow-resolve` when the `flow-update` it calls
+stops. The clone is discarded with `.awf/status/missing-decision.md` and the report, so the message is the only place
+that keeps them. Put the answer in the request of a new run.
+
 **EGM in an image.** `flow-review` reads the EGM plugin from `EGM_ROOT`, a copy of
 [github.com/google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (tag `v0.1.0` or
 later). It reads `agents/<persona>.md` for the seven personas (`zoom_out`, `comprehension`, `design_critic`,
@@ -545,12 +617,10 @@ describes them.
 
 ## Known limitations
 
-- After `flow-accept` merges `docs/propose-<change>` into main, the branch and its worktree stay. `flow-sync` and
-  `flow-archive` run on that branch again, which holds neither the code nor the checked boxes of `tasks.md` that
-  the branch of the change brought to main, and no workflow merges their commits into main. Until a fix lands, delete the
-  branch and its worktree after the acceptance, so that `flow-sync` creates a new one from main, then merge the
-  result by hand.
-
+- After `flow-accept` merges `docs/propose-<change>` into main, the branch and its worktree stay. You do not need to
+  delete them, provided that you start `/flow:sync` from the root once the code of the change is merged into main: the
+  branch then receives the code and the checked boxes of `tasks.md` (see [Workflows](#workflows)). No workflow merges the
+  commits of `flow-sync` and `flow-archive` into main: merge `docs/propose-<change>` by hand after the archive.
 - The pack needs awf 0.11.10 or later: with 0.11.8 and earlier, `call_workflow` to a workflow of a pack fails
   ([awf-project/cli#426](https://github.com/awf-project/cli/issues/426)), and 0.11.9 does not find a workflow of a
   pack on `awf resume` ([awf-project/cli#433](https://github.com/awf-project/cli/issues/433)).

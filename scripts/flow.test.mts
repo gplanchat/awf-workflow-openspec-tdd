@@ -10,7 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 // The tests also run inside an agent step, whose session is not "attended": it is forced here.
 // The run mode (NEXUS_AGENT_RUN_ID) is off unless a test sets it, even when the suite itself runs in a Susan run.
-const ATTENDED: Record<string, string | undefined> = { ...process.env, CLAUDE_CODE_SESSION_ATTENDED: '1' };
+// `init` creates commits: the identity makes the tests pass on a machine without one.
+const ATTENDED: Record<string, string | undefined> = {
+  ...process.env, CLAUDE_CODE_SESSION_ATTENDED: '1',
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+};
 delete ATTENDED.NEXUS_AGENT_RUN_ID;
 const RUN = { NEXUS_AGENT_RUN_ID: 'run-1' };
 const FLOW = join(dirname(fileURLToPath(import.meta.url)), 'flow.sh');
@@ -415,7 +419,7 @@ test('report exits 2 for invalid arguments and writes no report', () => {
 // flow-gate and flow-commit: the five drafting workflows call them through call_workflow.
 const WORKFLOWS = join(dirname(FLOW), '..', 'workflows');
 const DRAFTING = ['propose', 'update', 'sync', 'archive', 'accept'];
-const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'manual', 'levels', 'premerge', 'waivers'];
+const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'boxes', 'manual', 'levels', 'premerge', 'waivers'];
 
 for (const name of DRAFTING) {
   test(`flow-${name} calls flow-gate and flow-commit through call_workflow`, () => {
@@ -583,6 +587,77 @@ test('flow-gate runs the premerge gate for propose and update only, between leve
   assert.match(state, /flow\.sh gate premerge .*\|\| echo premerge >> \.awf\/status\/flow-gate\.failed$/m);
   assert.match(state, /^ {4}on_success: waivers$/m);
   assert.match(block(text, 'levels'), /^ {4}on_success: premerge$/m);
+});
+
+// Runs the boxes gate on the change "existing" with these lines of tasks.md.
+function boxes(...lines: string[]) {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/existing/tasks.md'), `${lines.join('\n')}\n`);
+  return flow(root, 'gate', 'boxes', 'existing');
+}
+
+// Checks the code 30, the line numbers and the three forms that the tools read.
+function rejectsBoxes(run: ReturnType<typeof flow>, ...lines: number[]) {
+  assert.equal(run.code, 30, run.out);
+  assert.match(run.out, new RegExp(`lines: ${lines.join(' ')}\\.`));
+  for (const form of ['"- [ ] <n>.<n> text"', '"  - [ ] <n>.<n>.<n> [<language>] text"', '"- [ ] D<n> text"']) assert.ok(run.out.includes(form), `missing form ${form}: ${run.out}`);
+}
+
+// Definition of Done, then a task and its slice, all at their place: 9 lines.
+const READ_BOXES = [
+  '## Definition of Done', '', '- [ ] D1 The suite passes. Verified by: `make test`', '- [x] D2 The export works. Verified by: Manual', '',
+  '## 3. Export', '', '- [x] 3.3 Prepare the export', '  - [ ] 3.3.1 [ts] Prepare the export',
+];
+
+test('gate boxes returns 30 for a box in the middle of a line, with the line number and the form of a task', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '', '', '- [ ] 3.4 Add the export - [ ] 3.5 Add the import'), 12);
+});
+
+test('gate boxes returns 30 for a checked box after a sentence, with the line number', () => {
+  rejectsBoxes(boxes(...READ_BOXES, 'See the export. - [x] 3.5 Add the import'), 10);
+});
+
+test('gate boxes returns 30 for a box without a number, with the line number and the form of a task', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '- [ ] Add the import'), 10);
+});
+
+test('gate boxes returns 30 for a slice after four spaces or none, with the line number and the form of a slice', () => {
+  for (const indent of ['    ', '']) rejectsBoxes(boxes(...READ_BOXES, `${indent}- [ ] 3.4.1 [ts] Add the export`), 10);
+});
+
+test('gate boxes returns 30 for a criterion outside the Definition of Done, with the line number', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '- [ ] D5 The export works. Verified by: Manual'), 10);
+});
+
+test('gate boxes gives the numbers of both lines for two unread boxes, one after a criterion and one after a slice', () => {
+  const lines = [...READ_BOXES];
+  lines[3] += ' - [ ] D3 The import works';
+  lines[8] += ' - [ ] 3.3.2 [ts] Prepare the import';
+  rejectsBoxes(boxes(...lines), 4, 9);
+});
+
+test('gate boxes returns 0 when tasks, slices and criteria are at their place', () => {
+  const run = boxes(...READ_BOXES);
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate boxes returns 0 for a box cited in inline code', () => {
+  const run = boxes(...READ_BOXES, '- [ ] 3.4 Describe the box `- [ ] 1.1` and the box ``- [x] 1.2``');
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate boxes returns 30 for a box after inline code', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '`export` - [ ] 3.5 Add the import'), 10);
+});
+
+// The filter on the command covers both scenarios: an unread box fails propose and update, and the gate does not run for the others.
+test('flow-gate runs the boxes gate for propose and update only, between dod and manual', () => {
+  const text = readFileSync(join(WORKFLOWS, 'flow-gate.yaml'), 'utf8');
+  const state = block(text, 'boxes');
+  assert.match(state, /case '\{\{\.inputs\.command\}\}' in propose\|update\) ;; \*\) exit 0 ;; esac/);
+  assert.match(state, /flow\.sh gate boxes .*\|\| echo boxes >> \.awf\/status\/flow-gate\.failed$/m);
+  assert.match(state, /^ {4}on_success: manual$/m);
+  assert.match(block(text, 'dod'), /^ {4}on_success: boxes$/m);
 });
 
 // Checks that an instruction file of the drafting agent excludes the criteria that need the merge, whatever its line breaks.
@@ -1186,4 +1261,354 @@ test('run mode: merge leaves main untouched and says that a person merges the br
   assert.equal(run.code, 0, run.out);
   assert.match(run.out, /not merged into main/);
   assert.equal(git(clone, 'rev-parse', 'main'), before);
+});
+
+// ---- Missing decision: the drafting agent writes .awf/status/missing-decision.md, and the workflow stops before the gates.
+
+const DECISION = 'Decision: the export format';
+const QUESTION = 'Question: CSV or JSON?';
+
+function decision(content?: string, env: Record<string, string> = {}) {
+  const root = project();
+  mkdirSync(join(root, '.awf/status'), { recursive: true });
+  if (content !== undefined) writeFileSync(join(root, '.awf/status/missing-decision.md'), content);
+  const run = spawnSync('bash', [FLOW, 'decision'], { cwd: root, encoding: 'utf8', env: { ...ATTENDED, ...env } });
+  return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+test('decision returns 0 and prints nothing without the file, or with a file of white space', () => {
+  for (const content of [undefined, '', ' \n\t\n']) assert.deepEqual(decision(content), { code: 0, stdout: '', stderr: '' }, JSON.stringify(content));
+});
+
+test('decision returns 3 with the text of the file on stderr, then asks to run again in this folder', () => {
+  const run = decision(`${DECISION}\n${QUESTION}\n`);
+  assert.equal(run.code, 3, run.stderr);
+  assert.equal(run.stdout, '');
+  assert.ok(run.stderr.includes(`${DECISION}\n${QUESTION}\n`), run.stderr);
+  assert.match(run.stderr.split(QUESTION)[1], /in this folder/);
+});
+
+test('run mode: decision returns 3 with the text of the file on stderr, then asks for a new run', () => {
+  const run = decision(`${DECISION}\n${QUESTION}\n`, RUN);
+  assert.equal(run.code, 3, run.stderr);
+  assert.ok(run.stderr.includes(`${DECISION}\n${QUESTION}\n`), run.stderr);
+  assert.match(run.stderr.split(QUESTION)[1], /new run/);
+  assert.doesNotMatch(run.stderr, /in this folder/);
+});
+
+// flow-propose with a fake `claude`, in the default output of awf: only the message of the final state is shown.
+// The fake adds a line to `calls`, and one to `stale` when it starts with a decision file already there.
+function draft({ writes = '', leftover = '', env = {} }: { writes?: string; leftover?: string; env?: Record<string, string> }) {
+  const pack = join(dirname(FLOW), '..');
+  const root = project();
+  const file = join(root, '.awf/status/missing-decision.md');
+  const lines = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8').trim().split('\n').length : 0);
+  for (const dir of ['scripts', 'skills', 'prompts']) cpSync(join(pack, dir), join(root, '.awf', dir), { recursive: true });
+  for (const workflow of ['flow-propose', 'flow-gate', 'flow-commit']) cpSync(join(pack, 'workflows', `${workflow}.yaml`), join(root, `.awf/workflows/${workflow}.yaml`));
+  mkdirSync(join(root, '.awf/status'), { recursive: true });
+  if (leftover) writeFileSync(file, leftover);
+  mkdirSync(join(root, 'bin'));
+  const answer = writes ? `cat > '${file}' <<'DECISION_END'\n${writes}\nDECISION_END\n` : '';
+  writeFileSync(join(root, 'bin/claude'), `#!/usr/bin/env bash\necho call >> '${join(root, 'calls')}'\n[ ! -e '${file}' ] || echo stale >> '${join(root, 'stale')}'\n${answer}echo done\n`, { mode: 0o755 });
+  git(root, 'switch', '-q', '-c', 'docs/propose-feat-my-feature');
+  const before = git(root, 'rev-parse', 'HEAD');
+  const run = spawnSync('awf', ['run', 'flow-propose', '--input', 'change=feat-my-feature'], { cwd: root, encoding: 'utf8', timeout: 180_000, env: { ...ATTENDED, ...env, PATH: `${join(root, 'bin')}:${process.env.PATH}` } });
+  return { root, before, status: run.status, out: run.stdout + run.stderr, calls: lines('calls'), stale: lines('stale'), report: report(root, 'propose') };
+}
+
+function stopsOnDecision(run: ReturnType<typeof draft>): void {
+  assert.notEqual(run.status, 0, run.out);
+  assert.equal(run.calls, 1, 'one agent step, no fix agent');
+  assert.equal(run.report.phase, 'agent', JSON.stringify(run.report));
+  assert.equal(run.report.attempts, 0);
+  assert.equal(run.report.status, 'failed');
+  assert.equal(existsSync(join(run.root, '.awf/status/flow-gate.log')), false, 'no gate runs');
+  assert.ok(run.out.includes(DECISION), run.out);
+  assert.ok(run.out.includes(QUESTION), run.out);
+}
+
+test('flow-propose: a drafting agent that reports a missing decision stops the workflow before the gates, with both lines in its message', { skip: !AWF_AVAILABLE }, () => {
+  stopsOnDecision(draft({ writes: `${DECISION}\n${QUESTION}` }));
+});
+
+test('run mode: flow-propose stops on a missing decision with the same report, asks for a new run and commits nothing', { skip: !AWF_AVAILABLE }, () => {
+  const run = draft({ writes: `${DECISION}\n${QUESTION}`, env: RUN });
+  stopsOnDecision(run);
+  assert.match(run.out, /new run/);
+  assert.equal(git(run.root, 'rev-parse', 'HEAD'), run.before);
+});
+
+test('flow-propose removes the missing decision of an earlier run before the agent starts, then runs the gates', { skip: !AWF_AVAILABLE }, () => {
+  const run = draft({ leftover: `${DECISION}\n${QUESTION}\n` });
+  assert.equal(run.stale, 0, 'the agent starts without the file of the earlier run');
+  assert.equal(run.report.phase, 'gate', JSON.stringify(run.report));
+});
+
+// The check of the waiver registry comes first: an agent that also changes the registry ends with the phase gate.
+for (const name of ['propose', 'update']) {
+  test(`flow-${name} checks the waiver registry, then the missing decision, then runs the gates`, () => {
+    const text = readFileSync(join(WORKFLOWS, `flow-${name}.yaml`), 'utf8');
+    assert.match(block(text, 'init').split('git branch --show-current')[0], /^ +rm -f .*\.awf\/status\/missing-decision\.md/m);
+    assert.match(block(text, 'agent_check'), /flow\.sh fingerprint check/);
+    assert.match(block(text, 'agent_check'), /^ {4}on_success: decision$/m);
+    assert.match(block(text, 'agent_check'), /^ {4}on_failure: report_gate$/m);
+    assert.match(block(text, 'decision'), /flow\.sh decision$/m);
+    assert.match(block(text, 'decision'), /^ {4}on_success: gate_loop$/m);
+    assert.match(block(text, 'decision'), /^ {4}on_failure: report_decision$/m);
+    assert.match(block(text, 'report_decision'), new RegExp(`flow\\.sh report ${name} \\{\\{\\.inputs\\.change\\}\\} agent 0 failed$`, 'm'));
+    assert.match(block(text, 'report_decision'), /\{\{\.states\.decision\.Stderr\}\}/);
+  });
+}
+
+// An instruction file of the drafting agent on one line, so that a line break in it does not change a check.
+const instructions = (path: string) => readFileSync(join(WORKFLOWS, '..', path), 'utf8').replace(/\s+/g, ' ');
+
+test('the instructions of the drafting agent say how to report a missing decision, and none asks to stop without the file', () => {
+  const parts = ['.awf/status/missing-decision.md', 'Decision:', 'Question:', 'empty', 'contradicts', 'structuring choice'];
+  const files = ['prompts/flow-agent.md', 'skills/openspec-writer/SKILL.md', 'skills/openspec-propose/SKILL.md', 'skills/openspec-update-change/SKILL.md'];
+  const missing = files.flatMap((path) => parts.filter((part) => !instructions(path).includes(part)).map((part) => `${path}: ${part}`));
+  assert.deepEqual(missing, []);
+
+  const stops: [string, string][] = [
+    ['prompts/flow-agent.md', 'If the request is empty or contradicts the existing change, stop and say what is missing instead of guessing.'],
+    ['skills/openspec-writer/SKILL.md', 'If the input is ambiguous or the existing change contradicts the request, stop and say what is missing instead of guessing.'],
+  ];
+  for (const [path, sentence] of stops) assert.ok(!instructions(path).includes(sentence), `${path} still holds: ${sentence}`);
+  assert.ok(instructions('skills/openspec-writer/SKILL.md').includes('except `missing-decision.md`'), 'the writer profile must allow this file under .awf/status/');
+  assert.ok(instructions('skills/openspec-propose/SKILL.md').includes('replaces asking the user'), 'openspec-propose must say that the file replaces asking the user');
+});
+
+test('the procedure of an update asks the user or waits for a confirmation only outside flow-update', () => {
+  const skill = instructions('skills/openspec-update-change/SKILL.md');
+  const replacements: [current: string, next: string][] = [
+    ['If vague or ambiguous you MUST prompt for available changes.', 'Outside `flow-update`, if vague or ambiguous you MUST prompt for available changes.'],
+    ['and ask the user to select one', 'and, outside `flow-update`, ask the user to select one'],
+    ['Write only after the user confirms.', 'Outside `flow-update`, write only after the user confirms.'],
+    ['Confirm every edit with the user before writing.', 'Outside `flow-update`, confirm every edit with the user before writing.'],
+    ["If the request changes the change's *intent* rather than refining it, recommend starting fresh", "Outside `flow-update`, if the request changes the change's *intent* rather than refining it, recommend starting fresh"],
+  ];
+  assert.deepEqual(replacements.map(([current]) => current).filter((text) => skill.includes(text)), [], 'instructions not limited to a use outside flow-update');
+  assert.deepEqual(replacements.map(([, next]) => next).filter((text) => !skill.includes(text)), [], 'instructions missing from the skill');
+  assert.ok(skill.includes('replaces asking the user'), 'the skill must say that the file replaces asking the user');
+});
+
+// ---- Update of the proposal branch: init brings the base branch into docs/propose-<change>, except for accept and in a run.
+
+const BRANCH = 'docs/propose-existing';
+const TREE = '.worktrees/propose-existing';
+const REVIEW = ['openspec/changes/existing/egm-review.json', 'openspec/changes/existing/egm-review.md'];
+
+// Commits this file alone (`git add -A` at the root would add the worktrees) and returns the commit.
+function commitFile(cwd: string, file: string, content = 'x\n'): string {
+  writeFileSync(join(cwd, file), content);
+  git(cwd, 'add', '--', file);
+  git(cwd, 'commit', '-q', '-m', file);
+  return git(cwd, 'rev-parse', 'HEAD');
+}
+
+// notes.md on main, then the proposal branch of "existing" in its worktree, at the commit of main.
+function proposal(): { root: string; tree: string } {
+  const root = project();
+  commitFile(root, 'notes.md', 'base\n');
+  git(root, 'worktree', 'add', '-q', '-b', BRANCH, TREE, 'main');
+  return { root, tree: join(root, TREE) };
+}
+
+// The same line of notes.md changed on main and on the proposal branch.
+function conflict(): { root: string; tree: string } {
+  const { root, tree } = proposal();
+  commitFile(tree, 'notes.md', 'proposal\n');
+  commitFile(root, 'notes.md', 'main\n');
+  return { root, tree };
+}
+
+const tip = (cwd: string, ref = BRANCH) => git(cwd, 'rev-parse', ref);
+const uncommitted = (tree: string) => git(tree, 'status', '--porcelain', '--untracked-files=all');
+const filesOf = (cwd: string, commit: string) => git(cwd, 'show', '--name-only', '--format=', commit).split('\n');
+const mergeHead = (tree: string) => git(tree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD');
+
+test('init sync moves a proposal branch already merged to the commit of main, without a merge commit', () => {
+  const { root, tree } = proposal();
+  commitFile(tree, 'proposal.md');
+  git(root, 'merge', '-q', '--no-ff', '--no-edit', BRANCH);
+  const main = commitFile(root, 'later.md');
+  git(root, 'config', 'merge.ff', 'false');
+  assert.notEqual(tip(root), main);
+  const run = flow(root, 'init', 'sync', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), main);
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update merges main into a proposal branch that has its own commits', () => {
+  const { root, tree } = proposal();
+  const before = commitFile(tree, 'proposal.md');
+  const main = commitFile(root, 'later.md');
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(git(root, 'show', '-s', '--format=%P', BRANCH), `${before} ${main}`);
+  assert.ok(existsSync(join(tree, 'proposal.md')));
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update creates the worktree of an existing branch behind main with the latest commit of main', () => {
+  const root = project();
+  git(root, 'branch', BRANCH);
+  const main = commitFile(root, 'later.md');
+  assert.notEqual(tip(root), main);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), main);
+  assert.ok(existsSync(join(root, TREE, 'later.md')));
+});
+
+test('init update does not move a proposal branch up to date', () => {
+  const { root, tree } = proposal();
+  const before = commitFile(tree, 'proposal.md');
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+});
+
+test('init accept takes a proposal branch behind main as it is, with the files of a review uncommitted', () => {
+  const { root, tree } = proposal();
+  const main = commitFile(root, 'later.md');
+  dirty(tree, ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  assert.notEqual(before, main);
+  const run = flow(root, 'init', 'accept', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update commits the files of a review alone, then merges main', () => {
+  const { root, tree } = proposal();
+  const before = tip(root);
+  const main = commitFile(root, 'later.md');
+  dirty(tree, ...REVIEW);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.notEqual(tip(root), before, 'the branch must receive the review and main');
+  assert.equal(tip(root, `${BRANCH}^2`), main);
+  assert.equal(tip(root, `${BRANCH}^1^`), before, 'one commit for the review, before the merge');
+  assert.deepEqual(filesOf(root, `${BRANCH}^1`), REVIEW);
+  assert.equal(uncommitted(tree), '');
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update aborts the merge of main on a conflict, and names the branch, the files and the merge to do by hand', () => {
+  const { root, tree } = conflict();
+  const before = tip(root);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.ok(run.out.includes(BRANCH), run.out);
+  assert.match(run.out, /Files in conflict: notes\.md/);
+  assert.match(run.out, /git merge main/);
+  assert.equal(tip(root), before);
+  assert.equal(mergeHead(tree), '');
+  assert.equal(uncommitted(tree), '');
+});
+
+test('init update keeps the commit of a review when the merge of main then conflicts', () => {
+  const { root, tree } = conflict();
+  const before = tip(root);
+  dirty(tree, ...REVIEW);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.equal(tip(root, `${BRANCH}^`), before, 'one more commit on the branch');
+  assert.deepEqual(filesOf(root, BRANCH), REVIEW);
+  assert.equal(mergeHead(tree), '');
+  assert.equal(uncommitted(tree), '');
+});
+
+test('init update exits 2 on uncommitted files other than those of a review behind main, and commits nothing', () => {
+  const { root, tree } = proposal();
+  commitFile(root, 'later.md');
+  dirty(tree, 'draft.md', ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /worktree \.worktrees\/propose-existing has uncommitted changes/);
+  assert.match(run.out, /Commit or remove them/);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update leaves the files of a review uncommitted on a proposal branch up to date', () => {
+  const { root, tree } = proposal();
+  dirty(tree, ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update exits 2 when main has archived the change that the old worktree still holds', () => {
+  const { root, tree } = proposal();
+  mkdirSync(join(root, 'openspec/changes/archive'));
+  git(root, 'mv', 'openspec/changes/existing', 'openspec/changes/archive/2026-01-01-existing');
+  git(root, 'commit', '-q', '-m', 'archive');
+  assert.ok(existsSync(join(tree, 'openspec/changes/existing')));
+  assert.notEqual(tip(root), tip(root, 'main'));
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /no longer in openspec\/changes/);
+  assert.equal(tip(root), tip(root, 'main'));
+});
+
+test('init update exits 2 when the worktree of the change is on another branch, and names it', () => {
+  const { root, tree } = proposal();
+  git(tree, 'switch', '-q', '-c', 'other');
+  commitFile(root, 'later.md');
+  const before = [tip(root, 'other'), tip(root)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /is on other\b/);
+  assert.deepEqual([tip(root, 'other'), tip(root)], before);
+});
+
+test('init update exits 2 when the base branch does not exist, and names it', () => {
+  const { root } = proposal();
+  const before = tip(root);
+  const run = flowEnv(root, { BASE_BRANCH: 'nope' }, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /base branch nope does not exist/);
+  assert.equal(tip(root), before);
+});
+
+test('run mode: init update takes a proposal branch behind main as it is', () => {
+  const origin = project();
+  git(origin, 'branch', BRANCH);
+  const main = commitFile(origin, 'later.md');
+  const before = tip(origin);
+  assert.notEqual(before, main);
+  const clone = runClone(origin);
+  const run = flowEnv(clone, RUN, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(git(clone, 'branch', '--show-current'), BRANCH);
+  assert.equal(tip(clone), before);
+});
+
+// awf shows no step output by default: the final message carries what init wrote on stderr.
+test('flow-propose, flow-update, flow-sync, flow-archive and flow-resolve end their input failure message with the stderr of init', () => {
+  const states = [['propose', 'report_input'], ['update', 'report_input'], ['sync', 'report_input'], ['archive', 'report_input'], ['resolve', 'init']];
+  const missing = states.filter(([name, state]) =>
+    !/^ {4}on_failure: \{message: ".+\\n\{\{\.states\.init\.Stderr\}\}", status: 2\}$/m.test(block(readFileSync(join(WORKFLOWS, `flow-${name}.yaml`), 'utf8'), state)));
+  assert.deepEqual(missing.map(([name, state]) => `flow-${name}: ${state}`), []);
+});
+
+test('flow-update stopped by a conflict with main names the file in conflict, in awf\'s default silent output', { skip: !AWF_AVAILABLE }, () => {
+  const { root } = conflict();
+  for (const dir of ['scripts', 'skills', 'prompts']) cpSync(join(WORKFLOWS, '..', dir), join(root, '.awf', dir), { recursive: true });
+  for (const workflow of ['flow-update', 'flow-gate', 'flow-commit']) cpSync(join(WORKFLOWS, `${workflow}.yaml`), join(root, `.awf/workflows/${workflow}.yaml`));
+  const before = tip(root);
+  const run = spawnSync('awf', ['run', 'flow-update', '--input', 'change=existing'], { cwd: root, encoding: 'utf8', timeout: 180_000, env: ATTENDED });
+  const out = run.stdout + run.stderr;
+
+  assert.notEqual(run.status, 0, out);
+  assert.equal(JSON.parse(readFileSync(join(root, '.awf/status/flow-update.json'), 'utf8')).phase, 'input', out);
+  assert.equal(tip(root), before);
+  assert.ok(out.includes('notes.md'), out);
 });

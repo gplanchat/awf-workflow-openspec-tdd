@@ -757,6 +757,55 @@ test('A stale resume', () => {
   assert.deepEqual([readFileSync(status), readFileSync(join(root, RECORDED[0]))], before);
 });
 
+// The files that other tools keep in .awf/status/egm/: init leaves them, and the review does not read them.
+const EGM = '.awf/status/egm';
+const CLASSIFICATION = JSON.stringify({ findings: [{ severity: 'Blocker', scope: 'design.md', finding: 'A finding of the classification.', recommendation: 'Leave it out.', downgraded: { from: 'Blocker', reason: 'classified' } }] });
+
+test('The files of a resolution', () => {
+  const root = project();
+  mkdirSync(join(root, EGM), { recursive: true });
+  for (const file of ['zoom-out.json', 'style.err', 'review.md', 'goldfish_review_report.md', 'approved-fixes.md']) writeFileSync(join(root, EGM, file), `content of ${file}\n`);
+
+  assert.equal(initRound(root), '1');
+  assert.deepEqual(readdirSync(join(root, EGM)).sort(), ['approved-fixes.md', 'goldfish_review_report.md', 'round']);
+  for (const file of ['goldfish_review_report.md', 'approved-fixes.md']) assert.equal(readFileSync(join(root, EGM, file), 'utf8'), `content of ${file}\n`);
+});
+
+test('Another JSON file during a review', () => {
+  const root = answerProject([], '1');
+  writeFileSync(join(root, EGM, 'classification.json'), CLASSIFICATION);
+
+  const run = reportOn(root, BLOCKING());
+  assert.equal(run.status, 10, run.stderr);
+  assert.deepEqual({ blockers: run.report?.blockers, downgraded: run.report?.downgraded }, { blockers: 1, downgraded: 0 });
+  assert.match(run.review, /Blockers: 1, Majors: 0, Nits: 0\./);
+  const recorded = JSON.parse(readFileSync(join(root, RECORDED[0]), 'utf8')) as { blockers: number; findings: Finding[] };
+  assert.equal(recorded.blockers, 1);
+  assert.deepEqual(recorded.findings.map(({ finding }) => finding), ['The export misses orders.']);
+});
+
+test('Another JSON file without a review', () => {
+  const root = project();
+  mkdirSync(join(root, EGM), { recursive: true });
+  writeFileSync(join(root, EGM, 'classification.json'), CLASSIFICATION);
+
+  const run = script(root, 'findings', 'demo', 'all');
+  assert.equal(run.status, 2, `${run.stdout}${run.stderr}`);
+  assert.match(run.stderr, /has no EGM review/);
+});
+
+test('Another JSON file without the answers: decided keeps the findings of the recorded review', () => {
+  const root = answerProject([entry(1, 'r1', 'waiting')], '1');
+  const recorded = JSON.parse(readFileSync(join(root, RECORDED[0]), 'utf8')) as Record<string, unknown>;
+  writeFileSync(join(root, RECORDED[0]), JSON.stringify({ ...recorded, findings: [ROUND_1_FINDING] }));
+  writeFileSync(join(root, EGM, 'classification.json'), CLASSIFICATION);
+
+  const run = script(root, 'decided', 'demo', 'r1', 'proceed');
+  assert.equal(run.status, 0, run.stderr);
+  const after = JSON.parse(readFileSync(join(root, RECORDED[0]), 'utf8')) as Record<string, unknown>;
+  assert.deepEqual({ status: after.status, findings: after.findings }, { status: 'accepted', findings: [ROUND_1_FINDING] });
+});
+
 // The routes of flow-review run by awf: the terminal states init_stopped and decided_stopped, and rounds across a resume.
 const INFERRED = JSON.stringify({ findings: [{ severity: 'Blocker', confidence: 'inferred', evidence: { path: 'openspec/changes/demo/proposal.md' }, scope: 'proposal.md:1', finding: 'The proposal does not say why.', recommendation: 'Add the motivation.' }] });
 

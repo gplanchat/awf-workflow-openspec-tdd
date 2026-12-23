@@ -1,5 +1,5 @@
 name: flow-sync
-version: "1.3.0"
+version: "1.3.1"
 description: >-
   Carries the deltas of an OpenSpec change into the main specs, with a sync agent. The workflow runs at the root of the worktree .worktrees/propose-<change> (branch docs/propose-<change>). Started
   anywhere else, it creates the worktree, then exits with code 2 and says where to run it again.
@@ -175,7 +175,7 @@ states:
     type: step
     command: bash {{.awf.scripts_dir}}/flow.sh report sync {{.inputs.change}} input 0 failed
     on_success: failed
-    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.", status: 2}
+    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.\n{{.states.init.Stderr}}", status: 2}
 
   report_agent:
     type: step
