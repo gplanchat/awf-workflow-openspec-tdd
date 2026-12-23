@@ -3,6 +3,10 @@
 # .awf/languages.yaml, the EGM plugin (flow-review), and zpm when the language registry records pass proofs (a non-empty
 # `proofs` list in .awf/languages.yaml).
 #
+# The pack is expected in the project (.awf/workflow-packs/openspec-tdd). A project that uses the global pack of awf says
+# so with the line `pack: global` in .awf/commands.yaml of the main worktree: without a copy in the project, the check then
+# accepts the global pack, and its fixes install it with --global.
+#
 #   setup.sh check           one line per missing item, ending with `Fix: <command>` that fixes it, or with
 #                            `Propose: languages` for the registry, which /flow:setup drafts with the user; exit code 1
 #                            when one is missing
@@ -29,7 +33,7 @@ ROOT=${ROOT:-$PWD}
 older() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1) == "$1" ]]; }
 
 check() {
-  local missing=() version
+  local missing=() version global=''
   # The /flow:* commands branch their worktrees from main (scripts/flow.sh), so main needs a first commit.
   git rev-parse --git-dir >/dev/null 2>&1 ||
     missing+=("the folder is not a git repository, which the /flow:* commands need for their branches and worktrees. Fix: git init -b main && git commit --allow-empty -m 'Start the repository'")
@@ -42,13 +46,17 @@ check() {
       missing+=("the project has no .awf/ folder, which the pack installation needs. Fix: awf init")
     else
       version=$(cd "$ROOT" && awf workflow list 2>/dev/null | awk '$1 == "openspec-tdd" { print $2; exit }')
+      if [[ ! -d $ROOT/.awf/workflow-packs/openspec-tdd ]] &&
+        grep -Eq "^pack:[[:space:]]*[\"']?global[\"']?[[:space:]]*(#.*)?$" "$ROOT/.awf/commands.yaml" 2>/dev/null; then
+        global=' --global'
+      fi
       if [[ -z $version ]]; then
-        missing+=("the openspec-tdd pack is not installed. Fix: awf workflow install $PACK_REPO@$PACK_VERSION")
-      # awf workflow list shows a global pack too; /flow:setup and the change worktrees read the one in the project.
-      elif [[ ! -d $ROOT/.awf/workflow-packs/openspec-tdd ]]; then
-        missing+=("the openspec-tdd pack is installed outside the project only, where an agent confined to the project cannot read it. Fix: awf workflow install $PACK_REPO@$PACK_VERSION")
+        missing+=("the openspec-tdd pack is not installed. Fix: awf workflow install $PACK_REPO@$PACK_VERSION$global")
+      # awf workflow list shows a global pack too; without `pack: global`, the one in the project is required.
+      elif [[ -z $global && ! -d $ROOT/.awf/workflow-packs/openspec-tdd ]]; then
+        missing+=("the openspec-tdd pack is installed outside the project only, where an agent confined to the project cannot read it (a project that uses the global pack says so with the line pack: global in .awf/commands.yaml). Fix: awf workflow install $PACK_REPO@$PACK_VERSION")
       elif older "$version" "$PACK_VERSION"; then
-        missing+=("the openspec-tdd pack is $version, older than the $PACK_VERSION that the plugin calls. Fix: awf workflow install $PACK_REPO@$PACK_VERSION --force")
+        missing+=("the openspec-tdd pack is $version, older than the $PACK_VERSION that the plugin calls. Fix: awf workflow install $PACK_REPO@$PACK_VERSION$global --force")
       fi
       # No shell command writes the registry: /flow:setup reads the project's test tools and proposes one (Propose:).
       [[ -f $ROOT/.awf/languages.yaml ]] ||

@@ -91,7 +91,7 @@ test('setup.sh pins the pack version of manifest.yaml, its awf floor and the zpm
   assert.match(readFileSync(join(ROOT, 'scripts', 'tdd-gate.sh'), 'utf8'), new RegExp(`zpm is version ${pinned('ZPM_VERSION')!.replaceAll('.', '\\.')}`));
 });
 
-type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; localPack?: boolean; openspec?: boolean; proofs?: string; languages?: boolean; egm?: boolean; git?: boolean };
+type Fake = { awf?: string; pack?: string; zpm?: string; awfDir?: boolean; localPack?: boolean; openspec?: boolean; proofs?: string; languages?: boolean; egm?: boolean; git?: boolean; commands?: string };
 
 /** Runs setup.sh in a fresh repository whose PATH holds fake awf and zpm commands reporting the given versions. */
 function setup(mode: string, fake: Fake) {
@@ -106,6 +106,7 @@ function setup(mode: string, fake: Fake) {
   if (fake.awfDir ?? true) mkdirSync(join(dir, '.awf'));
   if ((fake.awfDir ?? true) && fake.pack && (fake.localPack ?? true)) mkdirSync(join(dir, '.awf', 'workflow-packs', 'openspec-tdd'), { recursive: true });
   if ((fake.awfDir ?? true) && (fake.languages ?? true)) writeFileSync(join(dir, '.awf', 'languages.yaml'), `php:\n  workflow: tdd-slice-php\n${fake.proofs === undefined ? '' : `  proofs: ${fake.proofs}\n`}`);
+  if ((fake.awfDir ?? true) && fake.commands !== undefined) writeFileSync(join(dir, '.awf', 'commands.yaml'), fake.commands);
   if (fake.openspec ?? true) mkdirSync(join(dir, 'openspec'));
   if (fake.egm ?? true) mkdirSync(join(dir, '.claude', 'plugins', 'cache', 'egm', 'egm', '0.1.0', 'agents'), { recursive: true });
   const run = spawnSync('bash', [SETUP, mode], { cwd: dir, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } });
@@ -142,6 +143,48 @@ test('setup.sh check lists each missing item with the command that fixes it', ()
     assert.equal(run.status, 1, JSON.stringify(fake));
     assert.match(run.stdout, line);
   }
+});
+
+const globalPack: Fake = { ...ready, localPack: false, commands: 'pack: global\n' };
+
+test('A current global pack: setup.sh check passes in silence with pack: global, quoted or followed by a comment', () => {
+  for (const commands of ['pack: global\n', 'create: bin/stack create\npack: "global"\n', "pack: 'global'\n", 'pack: global # shared by the team\n']) {
+    const run = setup('check', { ...globalPack, commands });
+    assert.equal(run.stdout, '', commands);
+    assert.equal(run.status, 0, commands + run.stderr);
+  }
+});
+
+test('Another value of the key: setup.sh check reports a pack outside the project only', () => {
+  for (const commands of ['pack: project\n', '# pack: global\n']) {
+    const run = setup('check', { ...globalPack, commands });
+    assert.equal(run.status, 1, commands);
+    assert.match(run.stdout, /pack is installed outside the project only.* Fix: awf workflow install \S+@\S+$/m, commands);
+  }
+});
+
+test('An older global pack: setup.sh check gives its version and a fix that stays global', () => {
+  const run = setup('check', { ...globalPack, pack: '0.1.1' });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /pack is 0\.1\.1, .* Fix: awf workflow install \S+@\S+ --global --force$/m);
+});
+
+test('No pack at all: setup.sh check gives a fix that installs the pack with --global', () => {
+  const run = setup('check', { ...globalPack, pack: undefined });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /pack is not installed\. Fix: awf workflow install \S+@\S+ --global$/m);
+});
+
+test('A global pack without the option: setup.sh check names pack: global and .awf/commands.yaml before the project fix', () => {
+  const run = setup('check', { ...globalPack, commands: undefined });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /outside the project only.*pack: global.*\.awf\/commands\.yaml.* Fix: awf workflow install \S+@\S+$/m);
+});
+
+test('setup.sh check keeps the fix of an older project copy in the project, even with pack: global', () => {
+  const run = setup('check', { ...globalPack, pack: '0.1.1', localPack: true });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /pack is 0\.1\.1, .* Fix: awf workflow install \S+@\S+ --force$/m);
 });
 
 test('setup.sh hook prints nothing outside an OpenSpec project or when nothing is missing, and JSON otherwise', () => {
@@ -206,4 +249,12 @@ test('brainstorm.md: after the second round, Step 3 and Continue refining are le
 test('propose.md, update.md and resolve.md: the step on a failed workflow quotes the missing decision', () => {
   const silent = ['propose.md', 'update.md', 'resolve.md'].filter((command) => !step(command, 5).includes('missing-decision.md'));
   assert.deepEqual(silent, []);
+});
+
+test('setup.md: step 2 offers to keep the global pack with pack: global', () => {
+  assert.match(step('setup.md', 2), /pack: global/);
+});
+
+test('setup.md: step 3 locates the reference material of a global pack under XDG_DATA_HOME', () => {
+  assert.match(step('setup.md', 3), /XDG_DATA_HOME/);
 });
