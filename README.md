@@ -318,6 +318,25 @@ Run a workflow with `awf run openspec-tdd/<workflow>`. The usual entry points:
 | `flow-waive` | Records your waiver of a failed gate for a change, 30 days at most. Run it from your terminal. |
 | `flow-explore` | Prints the repository context (`step=start`) and checks that an exploration session wrote nothing under `openspec/` (`step=finish`). |
 
+`flow-propose` and `flow-update` stop before the gates when a decision is missing: the request is empty, it contradicts the
+existing change or a decision already taken, or it leaves open a structuring choice that nobody made. The drafting agent
+then writes two lines to `.awf/status/missing-decision.md`, in the folder where the workflow runs, and the message of the
+workflow shows them:
+
+```text
+Decision: <the missing decision, or the two that contradict each other, with where each one is written>
+Question: <the question to answer, with the possible answers>
+```
+
+The report, `.awf/status/flow-propose.json` or `flow-update.json`, has the phase `agent` and 0 `attempts`, since no gate
+ran. Nothing is committed. To go on, add the answer to the request, then run the same workflow again in the same folder;
+the new run deletes the file before its agent starts:
+
+```bash
+cd .worktrees/propose-<change>
+awf run openspec-tdd/flow-propose --input change=<change> --input request="<your request, with the answer>"
+```
+
 To merge a change that `flow-apply` applied, run the merge operation of the command contract from the root of main.
 It runs the merge checks of the registry, and aborts the merge when one fails:
 
@@ -471,6 +490,11 @@ to your dashboard, declare `ask: <command>` in `.awf/commands.yaml`. The command
 without waiting for the answer, and its output becomes the message of the terminal state `waiting`. Its exit code does
 not change the outcome. Resume the run with `awf resume <id> --from <step> --input <name>=<answer>`, with the input
 named by `--input` (`egm_decision` for `flow-review`), whatever name your dashboard gives the answer.
+
+**Missing decision.** When `flow-propose` or `flow-update` stops on a [missing decision](#workflows), the message of the
+run carries the decision and the question, and so does the message of `flow-resolve` when the `flow-update` it calls
+stops. The clone is discarded with `.awf/status/missing-decision.md` and the report, so the message is the only place
+that keeps them. Put the answer in the request of a new run.
 
 **EGM in an image.** `flow-review` reads the EGM plugin from `EGM_ROOT`, a copy of
 [github.com/google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (tag `v0.1.0` or
