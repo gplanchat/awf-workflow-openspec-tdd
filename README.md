@@ -52,7 +52,7 @@ flowchart TD
 
   subgraph specify["2. Specify, on branch docs/propose-&lt;change&gt;"]
     PROP["/flow:propose<br/>flow-propose: drafting agent"]
-    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, manual tasks, levels,<br/>premerge"}
+    GATES{"flow-gate<br/>scope, validation, deltas,<br/>DoD, boxes, manual tasks, levels,<br/>premerge"}
     REV["/flow:review<br/>flow-review: 7 EGM reviewers"]
     DEC{"Blockers?"}
     RES["/flow:resolve, /flow:update<br/>flow-resolve, flow-update: drafting agent"]
@@ -300,6 +300,11 @@ A code task in `tasks.md` is declared in slices. The tag in brackets is a key of
   - [ ] 2.1.2 [ts] [functional] The cart page shows the total
 ```
 
+- Write one box per line. The `boxes` gate of `flow-propose` and `flow-update` fails on any box outside the three forms
+  that the tools read, and gives the line numbers. Put a box that the text only cites between backticks. The forms:
+  - a task, at the start of the line: `- [ ] <n>.<n> text`;
+  - a slice, after exactly two spaces: `  - [ ] <n>.<n>.<n> [<language>] text`;
+  - a criterion, at the start of the line, in the Definition of Done section: `- [ ] D<n> text`.
 - A slice tagged `[critical]` next to its language gets the extra review tools of `critical_steps`.
 - A slice declares its test level next to its language, `[php] [unit]`, `[functional]` or `[integration]`, when the
   language's entry in `.awf/languages.yaml` has `levels` (one path pattern per level). The `levels` gate of
