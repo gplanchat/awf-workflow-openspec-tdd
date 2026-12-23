@@ -43,5 +43,5 @@
 
 ## 6. Validation and release
 
-- [ ] 6.1 [outillage] Run `awf validate` on the six workflows that this change modifies, as `CONTRIBUTING.md` asks: `flow-propose`, `flow-update`, `flow-resolve`, `flow-sync`, `flow-archive` and `flow-gate`. Correct the workflow that fails. Verified by: `for w in propose update resolve sync archive gate; do awf validate "workflows/flow-$w.yaml" || exit 1; done`
+- [ ] 6.1 [outillage] Run `awf validate --dir ./workflows/`, which covers the six workflows that this change modifies as `CONTRIBUTING.md` asks: `flow-propose`, `flow-update`, `flow-resolve`, `flow-sync`, `flow-archive` and `flow-gate`. Correct the workflow that fails. Verified by: `awf validate --dir ./workflows/`
 - [ ] 6.2 [outillage] Set `version` to `"0.14.2"` in `manifest.yaml`, `PACK_VERSION=0.14.2` in `claude-plugin/scripts/setup.sh` (its comment stays), `"version": "0.14.2"` in `claude-plugin/.claude-plugin/plugin.json`, and the example `@0.14.2` in the section "Install" of `README.md`. Verified by: `node --test scripts/claude-plugin.test.mts && grep -q '^version: "0.14.2"' manifest.yaml && grep -q '@0.14.2' README.md`
