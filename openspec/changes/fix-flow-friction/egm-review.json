@@ -1,11 +1,11 @@
 {
   "change": "fix-flow-friction",
-  "run": "b58588da-19ca-473d-876b-d8e0ddb18397",
-  "commit": "b514aed38404958b27d7decdf5fc7bd79d1f20df",
+  "run": "73dd5e83-5b67-4bcd-bcab-8b512bb2e2ce",
+  "commit": "8b2bfa9dffeffe7393d8476f035028a49e4ff600",
   "round": 1,
   "blockers": 0,
-  "majors": 9,
-  "nits": 22,
+  "majors": 8,
+  "nits": 23,
   "leads": 0,
   "downgraded": 0,
   "report": "openspec/changes/fix-flow-friction/egm-review.md",
@@ -15,249 +15,249 @@
       "reviewer": "zoom-out",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "design.md D2 and Risks (lines 236-239); claude-plugin/commands/accept.md steps 1 to 3; scripts/flow.sh init",
-      "finding": "The mitigation of this risk does not hold. `claude-plugin/commands/accept.md` compares the reviewed commit with HEAD in step 1, before step 2 starts the workflow whose `init` moves HEAD, so the message the design relies on does not appear in that run. The update also brings nothing that acceptance needs: `flow.sh merge` already merges the branch into the base branch and stops on a conflict. The stated problem concerns drafting on an old base and running sync and archive after the acceptance, not `accept` itself.",
-      "recommendation": "Leave `accept` out of `update_branch`, and state in the proposal-branch spec that the update applies to propose, update, sync and archive. If `accept` must keep the update, change `accept.md` so that the review check runs after `init`, and add a scenario for a base branch that moved after the review."
+      "scope": "specs/proposal-branch/spec.md:37-42,51-60; design.md D2 (update_branch, lines 135-141)",
+      "finding": "The automatic commit of the review files is probably unnecessary. git merge, fast-forward or not, keeps unstaged and untracked files that the merge does not touch, and stops by itself when one would be overwritten. The two review files live in the folder of the change, which main normally does not modify while the proposal is open. The commit brings a requirement of its own, a commit failure message, a two-step state after a conflict, two scenarios and a listed risk. The alternatives table covers stashing and committing in flow-review, but not merging with these files left uncommitted.",
+      "recommendation": "Leave the two files uncommitted and run git merge directly, with the existing abort and message on failure. Remove the requirement \"The files of a review are committed before the update\", the scenario \"A conflict after the commit of a review\" and the commit code. Keep a check on other uncommitted files only if a case needs it beyond git's own overlap check. If the commit is needed, state the case where git merge fails without it."
     },
     {
       "reviewer": "zoom-out",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "design.md D2 (lines 123-124) and Risks (lines 236-237); specs/proposal-branch/spec.md, requirement \"An uncommitted worktree is not updated\"",
-      "finding": "The normal output of the pack's own local review blocks the new update as soon as `main` moves. The change was written to remove manual steps, and it adds one on the usual path from review to acceptance or update. The design limits the stop to a branch that is behind, but a base branch that moves between the review and the next command is the case this change targets.",
-      "recommendation": "Solve it at the source of the uncommitted files. Either leave `accept` out of the update and let the dirty check ignore the two review files of the change when the base branch does not touch them, or have the local review commit them alone as the Susan run already does. Add a scenario with uncommitted review files and a base branch that moved."
+      "scope": "design.md:32-33 and 116-118; proposal.md:28-29; claude-plugin/commands/resolve.md step 5",
+      "finding": "The branch is updated only when a workflow starts from the root, but /flow:resolve starts flow-resolve inside the worktree whenever that worktree exists, and /flow:review does the same for the review. The update announced for flow-resolve is therefore not reached through its plugin command, and the outdated review of defect 2 can recur in the review and resolve loop. The design excludes the update inside the worktree and leaves the workaround to the README.",
+      "recommendation": "Have step 5 of resolve.md start flow-resolve from the root, then run it again in the worktree, as update.md, sync.md and archive.md already do. Otherwise, remove flow-resolve from the stated goal and say that the review and resolve loop does not receive main."
     },
     {
       "reviewer": "zoom-out",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "proposal.md:31; design.md D4; specs/change-drafting/spec.md, requirement \"A box after other text fails the boxes gate\"",
-      "finding": "The goal covers every box that the tools would miss, but the design detects a single form, a box after other text. The parsers in `scripts/openspec-tasks.mts` need `- [ ] <n>.<n> ` at column 0 for a task, two spaces and `<n>.<n>.<n>` for a slice, and `D<n>` for a criterion. A box that opens its line with a missing number or another indentation stays invisible to them. The gate treats the reported symptom rather than the mismatch between what an author writes and what the parsers read.",
-      "recommendation": "Define the gate from the existing patterns: outside inline code, report each line that holds a box and matches none of `TASK_LINE`, `SLICE_LINE` and `CRITERION_LINE`. This reuses the parser rules and covers the reported case. Otherwise, narrow the goal to a box written after other text."
+      "scope": "design.md:80-108, 127-149, 218-230, 261-266",
+      "finding": "The design drops to implementation level. It contains the full body of update_branch, the full TypeScript of unreadBoxes with its regular expressions, the xargs call of the counts, and a table of five sentence replacements in a skill file. A reader has to review code to find the decisions (order of the checks, merge policy, reuse of the parser patterns), and the code will differ from the scripts after the first correction.",
+      "recommendation": "Replace the two code blocks with the contract of each command: inputs, order of the checks, exit codes and messages. Keep the rule that the gate reuses the parser patterns, and replace the table of sentences with the rule that every instruction waiting for a user applies outside flow-update only. Leave the code to the slices."
     },
     {
       "reviewer": "zoom-out",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "design.md D1 (lines 69-85); tasks.md 1.2; specs/change-drafting/spec.md, requirement \"The drafting instructions say how to report a missing decision\"",
-      "finding": "The same rule is copied into the prompt and three skills, although the drafting agent always receives the prompt, `openspec-writer` and one procedure skill together. Each later change of the rule has four places to edit, and the spec makes the duplication a requirement.",
-      "recommendation": "Write the full rule once, in `prompts/flow-agent.md`. In the skills, change only what contradicts it: the exception on `.awf/status/` in `openspec-writer`, and the steps of `openspec-propose` that ask the user. Reduce the spec to one source and no contradicting instruction."
+      "scope": "proposal.md:3-33; tasks.md groups 1 to 5",
+      "finding": "The change groups five defects with separate causes, and no design decision depends on another. They share one acceptance, one Definition of Done and one review. A disagreement on the branch update, which is the riskiest part, delays the small fixes of the setup check, the boxes gate and the review folder.",
+      "recommendation": "Split the branch update into its own change, or say in the proposal why the five fixes have to be accepted and released together."
     },
     {
       "reviewer": "zoom-out",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "specs/egm-review/spec.md:23-28; design.md D5 (lines 209-213); tasks.md 5.1",
-      "finding": "No workflow, script or command described in the change reads `approved-fixes.md`: the approved fixes reach `flow-resolve` through its input `fixes`. The change still makes the file a requirement and extends `allowed-tools` with `Write`. Keeping the files that a review did not write is already covered by the first requirement of this delta.",
-      "recommendation": "Drop `approved-fixes.md` from the requirement and keep only the path of the `egm-resolve` report, which prevents a scope gate failure. If the list serves to resume an interrupted resolution, state that use and add the step that reads it."
-    },
-    {
-      "reviewer": "zoom-out",
-      "severity": "Nit",
-      "label": "nitpick (non-blocking)",
-      "scope": "design.md D2 (lines 96-111), D3 (lines 142-144), D4 (lines 174-179)",
-      "finding": "The design holds the full body of a shell function, a grep expression and a TypeScript function with its regular expression. The decisions (fast-forward or merge, stop only when the branch is behind, inline code left out) are harder to find among local variables, and the code will exist twice once it is implemented.",
-      "recommendation": "Keep the decisions, the exit codes and the message tables, and replace the function bodies with one sentence each on the order of the checks and the git operation used."
+      "scope": "specs/egm-review/spec.md:12-21; design.md:263-266",
+      "finding": "The two files that /flow:resolve saves in .awf/status/egm/ are Markdown, so the *.json patterns of the counts never read them. The answers helper, its requirement and its two scenarios protect against a classification.json that no part of the described flow writes. The removal by name is enough to fix defect 5.",
+      "recommendation": "Name the producer of such a JSON file. If there is none, limit D5 to the removal by name and drop the requirement \"The review reads only the answers of its reviewers\"."
     },
     {
       "reviewer": "comprehension",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "design.md:38-64 (D1), specs/change-drafting/spec.md:5-22",
-      "finding": "D1 describes how to go on after a missing decision only for a local worktree. `flow-propose` and `flow-update` also run in a Susan run (`NEXUS_AGENT_RUN_ID` set), where the README describes a fresh clone that is discarded at the end. D2 covers run mode explicitly, but D1 and its requirement never mention it. A reader cannot tell what the message should say there, or what happens to artifacts the agent wrote before the report.",
-      "recommendation": "State the behaviour of the missing-decision report in a Susan run. For example, the message could ask to start a new run with the answer in the request, without \"in this folder\". Add a scenario for it, or list the case as a non-goal with its reason."
+      "scope": "design.md:52-56 and 73-76, D1; design.md:110-112 (resolve.md); specs/change-drafting/spec.md:24-33; tasks.md:16 (task 1.3)",
+      "finding": "The message says to answer \"in the request\", and flow-resolve repeats it as it is. flow-resolve has no `request` input: it builds the request of flow-update from `fixes` or from the findings. The design does not say where the user of flow-resolve puts the answer. For resolve.md it says only to quote the file, while propose.md and update.md get the full procedure (ask the question, give the command to run again). The Susan message has the same gap.",
+      "recommendation": "State how to go on after a stop of flow-resolve: which input carries the answer, and that `fixes` replaces the findings, so the approved fixes must be repeated with the answer. Put it in the message of `update_failed`, in step 5 of resolve.md and in the README text of task 1.3."
+    },
+    {
+      "reviewer": "comprehension",
+      "severity": "Major",
+      "label": "issue (non-blocking)",
+      "scope": "specs/proposal-branch/spec.md:22-24; design.md:169-171, D2",
+      "finding": "The scenario \"A branch without a worktree\" promises a new worktree with the latest `main` and states no other condition. The design keeps the existing checks of `init` before the update, and the current check in scripts/flow.sh looks for the change only in the root and in an existing worktree, not on the branch. The scenario therefore holds only when `main` already has the change. A fresh reader cannot tell whether the unmerged case is meant to work.",
+      "recommendation": "Either add to the scenario that the change is also on `main`, and say in the design that an unmerged branch without a worktree still exits with 2 and how to recover (git worktree add), or make the check of `init` look for the change on the existing branch and add that scenario."
     },
     {
       "reviewer": "comprehension",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "specs/proposal-branch/spec.md:5-6 and 69-70",
-      "finding": "The Purpose lists five workflows that open the proposal branch. The last requirement of the same file lists six, with `flow-resolve`, and design D2 says \"Six workflows call `flow.sh init`\". A new reader cannot tell from the Purpose whether `flow-resolve` also updates the branch.",
-      "recommendation": "Add `flow-resolve` to the list of the Purpose."
+      "scope": "proposal.md:28-29, Goals",
+      "finding": "The goal reads as if a workflow started from the root does its work there. Outside a Susan run it only opens and updates the worktree, then ends in failure and asks to run again inside it. The proposal never says so; only the design does (lines 11-13). The reader also has to deduce that the second run, inside the worktree, updates nothing.",
+      "recommendation": "Say in the proposal that a start from the root updates the branch, then stops and gives the command to run in the worktree, where the work is done without another update."
     },
     {
       "reviewer": "comprehension",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "proposal.md:39, design.md D2 (\"run mode\"), specs/proposal-branch/spec.md:62-63",
-      "finding": "\"Susan run\" is specific to this project. The change identifies it by its environment variable, but does not say what it is or link to the README section \"Run the workflows in a Susan run\", which defines it. The design then uses \"run mode\" for the same thing without saying that the two terms are equivalent.",
-      "recommendation": "At the first occurrence, add half a sentence (a fresh clone of the project, discarded at the end, like a CI job) and a link to the README section. In the design, write \"Susan run\" or say that \"run mode\" is its name in `flow.sh`."
+      "scope": "proposal.md:21, 40 and 47-48; design.md:8, 54 and 173",
+      "finding": "Several project terms are used without a definition or a link: Susan run (also called \"run mode\"), EGM, awf, and the waivers and their registry. The README defines a Susan run in \"Run the workflows in a Susan run\", but no file of the change points there. A newcomer learns from line 48 that a clone is discarded, not what Susan is or who starts the run.",
+      "recommendation": "At the first use of each term in proposal.md, add a half-sentence definition or a link to the matching README section, and use one name for a Susan run in the prose."
     },
     {
       "reviewer": "comprehension",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "proposal.md:81-82 (Impact, Compatibility)",
-      "finding": "The compatibility note gives one new stop of `init`: an outdated worktree with uncommitted changes. Design D2 and the spec add others for runs that used to go on: a conflict with the base branch, a worktree on another branch, and a change that is no longer in the worktree after the update. A reader who relies on this note underestimates what changes for existing users.",
-      "recommendation": "List every new stop with code 2 in the compatibility note, or refer to the requirements of `specs/proposal-branch/spec.md` that define them."
+      "scope": "design.md:300-302, Risks",
+      "finding": "\"Round 2\" appears in the risks without an explanation of the review rounds: what starts a second round and what its diff compares. The proposal names the rounds only as a non-goal, so the reader cannot judge why the commits of `main` could matter to that diff.",
+      "recommendation": "Add a half-sentence: round 2 is the review that follows the answer `revise`, and its reviewers receive the diff of the change since the commit of round 1."
+    },
+    {
+      "reviewer": "comprehension",
+      "severity": "Nit",
+      "label": "nitpick (non-blocking)",
+      "scope": "design.md:207-209, D3",
+      "finding": "`{pack_scripts}` and \"the reference material\" are not defined in the change. They refer to the current text of claude-plugin/commands/setup.md, which the reader has to open to understand what moves.",
+      "recommendation": "Say what each one is: `{pack_scripts}`, the placeholder that setup.md replaces with the scripts folder of the pack, and the files that step 3 reads as examples."
     },
     {
       "reviewer": "design",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "design.md:236-239 (D2 risks), claude-plugin/commands/accept.md steps 1 and 2",
-      "finding": "The mitigation does not hold in the order the command runs. accept.md compares the `commit` of flow-review.json with the HEAD of the worktree in step 1, before step 2 starts flow-accept, whose init now moves that HEAD. A merge made by init is therefore never seen by the check of the same run. The other path, committing the review files as the new message asks, invalidates a review whose change did not move. claude-plugin/commands/accept.md is not in the list of files the change touches.",
-      "recommendation": "Add accept.md to the change. Either repeat the review check after the worktree_ready stop and before the second run, or compare the files of the change between the reviewed commit and HEAD (git diff on proposal.md, design.md, specs/ and tasks.md) instead of comparing commits, so that a merge of main or a commit of egm-review.* alone keeps the review valid. Correct the risk line and add a scenario."
+      "scope": "design.md D2:155-171; specs/proposal-branch/spec.md:11-16 and 66-71",
+      "finding": "The update and the archived-change check assume that the proposal branch reaches main through a merge commit. README.md:454 says that the branch of a Susan run is merged through a pull request, and a forge can squash or rebase it. The branch then never becomes an ancestor of main, so the fast-forward case does not apply. A merge can also bring an archived change back into openspec/changes, which defeats the check. Neither the risks nor the scenarios mention this case. This follows from git merge semantics and was not reproduced.",
+      "recommendation": "Also stop when the base branch holds openspec/changes/archive/<date>-<change>, checked before the merge. Add a scenario for a squash-merged then archived change. Otherwise, state as a constraint that proposal branches must be merged with a merge commit."
     },
     {
       "reviewer": "design",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "design.md D1 and Alternatives considered; flow-propose and flow-update in a Susan run",
-      "finding": "The design does not cover the missing decision in a Susan run, although both workflows support that mode and D2 treats it explicitly. It also omits the closest alternative: the pack already has the `ask` operation of scripts/commands.sh, which puts a question to a person for a run that stops in a waiting state and is answered with `awf resume`, and flow-review uses it for its Blockers. The table of alternatives neither mentions nor rejects it, which the alternatives rule of the standard requires.",
-      "recommendation": "Add `commands.sh ask` with `awf resume` to the alternatives, with the reason for rejecting it (for example a free-text answer, where ask takes a closed list of options), or use it. State what happens in a Susan run, either as a non-goal or with a message suited to a discarded clone, and add the scenario."
-    },
-    {
-      "reviewer": "design",
-      "severity": "Major",
-      "label": "issue (non-blocking)",
-      "scope": "proposal.md:31, design.md D4, specs/change-drafting/spec.md:31-44",
-      "finding": "The goal is wider than the gate. scripts/openspec-tasks.mts reads a task only with `/^- \\[( |x)\\] (\\d+\\.\\d+) /` and a slice only with exactly two spaces, so a box with another indentation is missed as silently as the box of defect 4. The gate detects only a box after other text, and the design does not record this limit among its risks. The scenario \"Tasks and slices at their place\" says \"after spaces only for a slice\" without giving the number of spaces.",
-      "recommendation": "Either report also each box whose indentation is neither zero nor two spaces, with a scenario for it, or narrow the goal to a box after other text and list the wrong indentation as a known limit in Risks. In both cases, state the two-space indentation in the scenario."
+      "scope": "design.md:32-33 and D2; proposal.md:28-29; claude-plugin/commands/resolve.md, step 5",
+      "finding": "The goal lists flow-resolve among the workflows that work on a branch holding the latest main when started from the root. The plugin command /flow:resolve always starts it in the worktree when that folder exists, where the update is skipped. The documented path for fixing review findings therefore never gets the update, although the second defect of the proposal is a review of an outdated branch. The only mitigation is a README sentence about starting from the root, which this command does not follow.",
+      "recommendation": "Have /flow:resolve start flow-resolve from the root first, then run again in the worktree as /flow:update does. Alternatively, have it warn when the branch is behind the base branch. If the gap is deliberate, list it as a risk and say in resolve.md how to bring main in before resolving."
     },
     {
       "reviewer": "design",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "specs/egm-review/spec.md:5-10 and 23-28, design.md D5",
-      "finding": "The two kept files name neither the change nor the round, and nothing removes them any more. When the worktree .worktrees/propose-<change> does not exist, /flow:resolve works at the root of the repository, where `.awf/status/egm/` is shared by every change: the approved fixes of one change stay next to the review of another. In one worktree, the fixes of round 1 stay next to the review of round 2 until a new resolution writes over them. The design does not say how a reader tells a current file from an old one.",
-      "recommendation": "Ask /flow:resolve to write the name of the change and the reviewed commit or round at the top of both files, and to replace both at the start of a resolution. Otherwise, record the limit in Risks."
-    },
-    {
-      "reviewer": "structural",
-      "severity": "Major",
-      "label": "issue (non-blocking)",
-      "scope": "specs/proposal-branch/spec.md:5-6 (Purpose)",
-      "finding": "The Purpose lists five workflows and omits `flow-resolve`. The last requirement of the same file names six workflows, `flow-resolve` included, and design.md D2 says that six workflows call `flow.sh init`. A reader of the Purpose concludes that the capability does not cover `flow-resolve`.",
-      "recommendation": "Add `flow-resolve` to the list in the Purpose, so that it matches the requirement \"A workflow stopped by init gives the reason\" and design.md D2."
-    },
-    {
-      "reviewer": "structural",
-      "severity": "Nit",
-      "label": "nitpick (non-blocking)",
-      "scope": "specs/pack-setup/spec.md:32-37",
-      "finding": "The requirement holds two obligations, the text of the check and the question that `/flow:setup` asks, but its only scenario covers the first. The test strategy of design.md therefore has no row for the second.",
-      "recommendation": "Add a scenario on the instructions of `/flow:setup`, in the form of the scenario \"The instructions of the command\" of the egm-review delta, and list it in the test strategy table."
-    },
-    {
-      "reviewer": "structural",
-      "severity": "Nit",
-      "label": "nitpick (non-blocking)",
-      "scope": "design.md:197-200 (D5) and design.md:215-229 (Alternatives considered)",
-      "finding": "The rejected option for the review files appears only in the prose of D5. The section \"Alternatives considered\" has no row for this defect, so a reader who checks that section finds no alternative evaluated for it.",
-      "recommendation": "Move the option \"another folder for `egm-resolve`\" and its reason for rejection to a row of the \"Alternatives considered\" table."
+      "scope": "design.md:310; proposal.md:31-32; specs/change-drafting/spec.md:49-50",
+      "finding": "The goal says that drafting fails when a line of tasks.md holds a box that the tools do not read. A task written `- [X] 3.5` or `* [ ] 3.5` is not read by TASK_LINE and still passes the gate, which is the silent loss that the change sets out to remove. The risk entry states the gap without giving a reason or a mitigation.",
+      "recommendation": "Widen the BOX pattern to these forms, for example `/[-*+] \\[[ xX]\\]/g`, and add a scenario. Otherwise, narrow the goal to `- [ ]` and `- [x]` and give the reason for the exclusion."
     },
     {
       "reviewer": "structural",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
       "scope": "design.md:50-52 (D1)",
-      "finding": "The message printed by `flow.sh decision` is a blockquote of three consecutive lines without hard breaks. Markdown renders them as one paragraph, which hides the line breaks of the message. The format of the file just above uses a `text` code block.",
-      "recommendation": "Put the message in a fenced `text` block, like the format of `missing-decision.md`, and drop the escaped angle brackets."
+      "finding": "The three-line message of `flow.sh decision` is a blockquote without hard line breaks, so Markdown renders it as one paragraph and the line structure is lost. The text below it refers to \"the first two parts\" and \"the last line\". The other multi-line output, in D4, uses a `text` code block, so the two messages are formatted inconsistently.",
+      "recommendation": "Put the message in a fenced `text` block like the one of D4, which also removes the need to escape `\\<content of the file\\>`."
+    },
+    {
+      "reviewer": "structural",
+      "severity": "Nit",
+      "label": "nitpick (non-blocking)",
+      "scope": "design.md:78-98 (D1, Instructions)",
+      "finding": "The full replacement text of the prompt and the text of the skill `openspec-update-change` are embedded as quoted strings inside list items. The normative wording is hard to tell apart from the commentary around it, while the replacements of the same skill just below use a clear table (current text / new text).",
+      "recommendation": "Move each literal text to its own block (blockquote or `text` fence) under its bullet, or extend the table of current and new texts to these files."
+    },
+    {
+      "reviewer": "structural",
+      "severity": "Nit",
+      "label": "nitpick (non-blocking)",
+      "scope": "design.md:69 (D1)",
+      "finding": "This prose line runs well past the width of about 120 characters at which the other paragraphs of the document are wrapped.",
+      "recommendation": "Rewrap the paragraph of lines 69-71 at the same width as the rest of the file."
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "design.md:233-234, Risks / Trade-offs",
-      "finding": "The comparison uses the wrong unit. The proposal describes one workflow run with 3 attempts of the gates (\"starts two more attempts\", \"3 attempts\"), not three runs. Elsewhere in the change, 'run' means one execution of the workflow, so the claimed saving is inaccurate as written.",
-      "recommendation": "Write \"The cost is one agent step, against three attempts in the current workflow.\""
+      "scope": "design.md:295-296",
+      "finding": "The comparison uses the wrong unit. proposal.md:8-11 says that one workflow run makes 3 attempts today, so \"one run, against three\" overstates the saving and mixes the terms run and attempt.",
+      "recommendation": "Write \"The cost is one agent step, against three attempts in the same run today.\""
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "specs/proposal-branch/spec.md:5-6, Purpose",
-      "finding": "The Purpose lists five workflows, while the last requirement of the same file lists six by adding `flow-resolve`, and design.md D2 says \"Six workflows call `flow.sh init`\". A reader cannot tell whether the omission is intended.",
-      "recommendation": "Add `flow-resolve` to the list, or replace the list with \"the workflows that call `flow.sh init`\"."
+      "scope": "design.md:173-174; specs/change-drafting/spec.md:27; specs/proposal-branch/spec.md:84",
+      "finding": "\"Run\" alone means a Susan run here and in the scenario titles \"A missing decision in a run\" and \"A branch behind main in a run\". Elsewhere it means any execution of a workflow (\"a run from the root\", \"the file of an earlier run\"). \"Run mode\" is a third term for the same condition.",
+      "recommendation": "Write \"Susan run\" wherever NEXUS_AGENT_RUN_ID is meant, scenario titles included, and keep \"run\" for any execution of a workflow. Introduce \"run mode\" once as the name of the test in flow.sh, or drop it."
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "proposal.md:46-47, What Changes",
-      "finding": "The sentence is broader than the behavior. The spec and design.md D2 say that uncommitted changes stop `init` only when the branch lacks commits of the base branch. Read alone, this line announces an unconditional stop, which the design explicitly rejects.",
-      "recommendation": "Write \"When the branch is behind, it stops, changing nothing, on uncommitted changes or on a conflict.\""
+      "scope": "design.md:189-197",
+      "finding": "\"Today's text\" and \"the checks of today\" depend on the reading date and do not give the text. After the merge, \"today\" describes the new behaviour.",
+      "recommendation": "Quote the two existing messages of setup.sh in the table, or write \"the message of 0.14.1, unchanged\". Replace \"the checks of today apply\" with \"the existing checks apply\"."
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "design.md:224, Alternatives considered",
-      "finding": "\"The request\" refers to a source that the change neither contains nor links to. A new reader cannot verify this reason for the rejection.",
-      "recommendation": "Cite the rule in the change instead: \"the requirement 'An uncommitted worktree is not updated' excludes touching it\", or keep only the first reason."
+      "scope": "design.md:258-259",
+      "finding": "The claim is absolute and contradicts the list that follows: `init` still removes `review.md`, `round`, and the `.json` and `.err` files of each reviewer.",
+      "recommendation": "Write \"removing by name keeps every file that the review does not write\"."
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "design.md:146-152, D3",
-      "finding": "\"Today's text\" (two rows) and \"the checks of today\" are relative to the date of writing. They become ambiguous once the change is applied, and the table does not quote the text although it is meant to give the line of the check.",
-      "recommendation": "Quote the two existing messages in the table, or write \"the message of `setup.sh` 0.14.1, unchanged\". Replace \"the checks of today\" with \"the existing checks\"."
+      "scope": "design.md:120-122, 282, 298-299",
+      "finding": "The reason for leaving `flow-accept` out appears almost word for word in D2 and in the alternatives table, and in part again in the risks. The repetition adds no information.",
+      "recommendation": "Keep the full reason in D2. In the table, write \"See D2\", and remove the last sentence of the risk at lines 298-299 or reduce it to a reference."
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "proposal.md:31, Goals",
-      "finding": "\"Stop a `tasks.md`\" is imprecise: a workflow does not stop a file. The sentence also leaves the condition vague (\"would miss\") although the gate has an exact one.",
-      "recommendation": "Write \"`flow-propose` and `flow-update` fail when a line of `tasks.md` holds a box after other text, and give the line numbers.\""
+      "scope": "design.md:151",
+      "finding": "\"The order of the checks matters\" is filler: the clause after the colon states the constraint.",
+      "recommendation": "Write \"The check on the other uncommitted files comes first, so that `init` stops before it commits anything.\""
     },
     {
       "reviewer": "style",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "specs/change-drafting/spec.md:55",
-      "finding": "The sentence states required behavior in the passive and without SHALL, while the sentence before it uses SHALL. The reader cannot tell whether it is normative or descriptive.",
-      "recommendation": "Write \"On failure, `flow-gate` SHALL write `boxes` to `.awf/status/flow-gate.failed`. A valid waiver of `boxes` SHALL let the change pass, like the waivers of the other gates.\""
+      "scope": "specs/change-drafting/spec.md:42",
+      "finding": "\"Waits for nobody\" is idiomatic and does not say what the requirement covers: the skill asks for no selection and no confirmation inside `flow-update`.",
+      "recommendation": "Rename the requirement \"The update procedure asks for no confirmation inside flow-update\"."
     },
     {
       "reviewer": "implementation-readiness",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "tasks.md:23 (slice 2.2.1)",
-      "finding": "Slice 2.1.1 asks for `user.name` and `user.email` set by `git config` in the repository, because `init` creates a merge commit. Slice 2.2.1 runs the same non-fast-forward merge through `awf run` and does not ask for it. The `git()` helper of `scripts/flow.test.mts` passes the identity with `-c` on its own calls only, and `ATTENDED` adds no `GIT_AUTHOR_*` or `GIT_COMMITTER_*` variable, so the merge run by `flow.sh` has no identity in a bare environment. This was read from the code and from the usual behaviour of git, not reproduced.",
-      "recommendation": "Extend the sentence of slice 2.1.1 to slice 2.2.1: the repository of the `awf run flow-update` test also gets `user.name` and `user.email` by `git config`."
+      "scope": "tasks.md:14-15 (task 1.2, slice 1.2.1), skills/openspec-writer/SKILL.md:15",
+      "finding": "The design gives the exact replacement text for prompts/flow-agent.md and the five sentences of openspec-update-change, but not for the job line of openspec-writer: it only says that the line 'points to this file'. That line currently tells the agent to stop and say what is missing, which is the behaviour the change removes. Slice 1.2.1 checks that the old sentence is gone from the prompt only. An implementer can keep the old line, add the file name elsewhere in the skill and pass the test, although the spec says that no skill asks to stop on these cases without writing the file.",
+      "recommendation": "Give the new text of the job line in design D1, and add to slice 1.2.1 that skills/openspec-writer/SKILL.md no longer holds 'stop and say what is missing instead of guessing'."
     },
     {
       "reviewer": "implementation-readiness",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "tasks.md:41 (slice 5.1.1), specs/egm-review/spec.md, scenario \"The instructions of the command\"",
-      "finding": "The scenario requires the instructions to name both files and to say that a new review keeps them. The planned assertion checks the two paths only. Design D5 also changes `allowed-tools` (gains `Write`) and the item \"edit no file yourself\", and no assertion covers either.",
-      "recommendation": "Add to slice 5.1.1: step 4 of `resolve.md` says that a new review keeps both files, it no longer holds \"edit no file yourself\", and the `allowed-tools` line holds `Write`."
+      "scope": "tasks.md:24 (task 2.3)",
+      "finding": "Task 2.3 updates the statement that the two review files stay uncommitted in the section 'Review a change with EGM' only. The section 'Run the workflows in a Susan run' repeats the same statement about a local run. Once flow.sh init commits these files before an update, that second passage is incomplete, and the 'Verified by' command of the task does not detect it.",
+      "recommendation": "Name both passages in task 2.3, or replace the second one with a link to the section 'Review a change with EGM'."
+    },
+    {
+      "reviewer": "implementation-readiness",
+      "severity": "Nit",
+      "label": "nitpick (non-blocking)",
+      "scope": "tasks.md:34-36 (tasks 4.1 and 4.2), skills/openspec-propose/SKILL.md, skills/openspec-update-change/SKILL.md",
+      "finding": "The drafting skills describe the rules of the existing gates manual, levels and premerge, so that the agent writes a tasks.md that passes them. The plan adds the gate boxes to the script, the workflow and the README, but to no instruction of the drafting agent. The agent learns the rule, a cited box between backticks included, only from a failed gate, which costs a fix attempt. The plan does not say whether this omission is intended.",
+      "recommendation": "Add to task 4.1 one sentence on the boxes gate in the items on tasks of both skills, with an assertion in slice 4.1.1, or state in the design that the output of the gate is enough."
+    },
+    {
+      "reviewer": "implementation-readiness",
+      "severity": "Nit",
+      "label": "nitpick (non-blocking)",
+      "scope": "tasks.md:41 (slice 5.1.1), specs/egm-review/spec.md, scenario 'The instructions of the command'",
+      "finding": "The scenario requires the instructions to name both files and to say that a new review keeps them. The planned assertion checks the two paths only. The other edits of design D5 to resolve.md, 'Write' in allowed-tools and 'edit no file of the change yourself', have no assertion either, so the slice can pass with these edits missing.",
+      "recommendation": "Add to slice 5.1.1 that step 4 says a new review keeps both files and holds 'edit no file of the change yourself', and that the allowed-tools line of resolve.md holds 'Write'."
     },
     {
       "reviewer": "codebase-details",
       "severity": "Major",
       "label": "issue (non-blocking)",
-      "scope": "tasks.md:14-15 (task 1.2), skills/openspec-update-change/SKILL.md",
-      "finding": "The plan says that writing the file replaces asking the user only for openspec-propose. The procedure of openspec-update-change also relies on a user who answers: \"If vague or ambiguous you MUST prompt for available changes\", \"Write only after the user confirms\", \"Confirm every edit with the user before writing\", and \"recommend starting fresh\" when the intent changes. flow-update loads this skill in a session where nobody answers. The spec scenario \"The instructions of the drafting agent\" requires that no skill asks to stop on these cases without writing the file. Neither the task nor its test covers these instructions, so the implementer has to decide whether to change them.",
-      "recommendation": "In design D1 and task 1.2, extend the sentence to skills/openspec-update-change/SKILL.md: in the workflow, where nobody answers, no confirmation is awaited, and writing the file replaces asking the user or recommending a fresh start. Make test 1.2.1 check `replaces asking the user` in both skills."
+      "scope": "tasks.md:14-15 (task 1.2, slice 1.2.1); design.md D1, Instructions; skills/openspec-writer/SKILL.md:12; prompts/flow-agent.md:6",
+      "finding": "Task 1.2 and design D1 change the job line on an ambiguous input and the constraint on `.awf/status/` in openspec-writer, and one sentence of flow-agent.md. They leave two other instructions that forbid the same write: line 12 of openspec-writer (\"Write only in `openspec/changes/<change>/`\") and line 6 of flow-agent.md (\"a write outside it fails the gate, and nothing is committed\"). The drafting agent receives both texts together with the new rule, so its instructions contradict each other. The assertions of slice 1.2.1 check only that the new words are present, so they pass with the contradiction in place.",
+      "recommendation": "In design D1 and task 1.2, add the exception to line 12 of openspec-writer and to the write-scope sentence of flow-agent.md: `.awf/status/missing-decision.md` is the only file to write outside the change, during the drafting step. In slice 1.2.1, assert that both sentences name this exception."
     },
     {
       "reviewer": "codebase-details",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "tasks.md:21-23 (slices 2.1.1 and 2.2.1)",
-      "finding": "Slice 2.1.1 sets user.name and user.email with git config because init creates a merge commit. Slice 2.2.1 does not mention it, although its run performs a real, non fast-forward merge too. The `git` helper of flow.test.mts passes the identity with `-c` only to its own calls, and flow.sh does not inherit it. On a machine without a git identity, git can stop the merge on the missing committer before it reports the conflict, so the output would not hold notes.md.",
-      "recommendation": "State in slice 2.2.1 that the repository also sets user.name and user.email with git config, for example through the existing helper projectWithAuthor() after checking that it sets both."
+      "scope": "tasks.md:24 (task 2.3); README.md:381-382 and 464-465",
+      "finding": "The README says twice that the two review files stay uncommitted until the next commit of the flow: in \"Review a change with EGM\" and in \"Run the workflows in a Susan run\". Task 2.3 updates the first passage only. The second one stays without the commit that `init` now makes before it merges the base branch.",
+      "recommendation": "In task 2.3, also name the paragraph on `egm-review.json` in \"Run the workflows in a Susan run\", and either add the commit of `init` there or replace the sentence with a link to \"Review a change with EGM\"."
     },
     {
       "reviewer": "codebase-details",
       "severity": "Nit",
       "label": "nitpick (non-blocking)",
-      "scope": "tasks.md:22 (task 2.2), workflows/flow-accept.yaml, workflows/flow-archive.yaml",
-      "finding": "Task 2.2 treats report_input as the failure state of init alone. In flow-accept, the state `accept` also goes there, and in flow-archive, the state `open_boxes` does. For these failures init succeeded, so the appended {{.states.init.Stderr}} adds no reason, and the message still points to an output that awf hides by default. The plan does not mention this case.",
-      "recommendation": "Say in task 2.2 that the message stays without a reason for a failure of `accept` or `open_boxes`, or also append the Stderr of that state after checking how awf renders a state that did not run."
-    },
-    {
-      "reviewer": "codebase-details",
-      "severity": "Nit",
-      "label": "nitpick (non-blocking)",
-      "scope": "tasks.md:3-8 (Definition of Done), tasks 1.1, 2.2 and 4.1",
-      "finding": "The plan changes seven workflow files (flow-propose, flow-update, flow-resolve, flow-sync, flow-archive, flow-accept, flow-gate). CONTRIBUTING.md asks to run `awf validate` on each changed workflow, and no task or criterion does. Several of the planned checks read the YAML as text, and the tests that run awf are skipped when it is not installed.",
-      "recommendation": "Add `awf validate` on the seven workflows to the Definition of Done or to the tasks that change them."
+      "scope": "tasks.md:30 (task 3.2); README.md:513-520",
+      "finding": "The section \"Drive the workflows from Claude Code\" describes what the session-start check and `/flow:setup` verify, and says only that the pack is installed. Task 3.2 documents `pack: global` in \"Install\" and \"Configure your project\", and leaves this description as it is. A reader of this section does not learn that a pack installed outside the project is reported unless `.awf/commands.yaml` has `pack: global`.",
+      "recommendation": "Add this paragraph to task 3.2: the check requires the pack in the project, or a global pack when `.awf/commands.yaml` has the line `pack: global`, with a link to \"Install\"."
     }
   ],
   "rounds": [
@@ -265,6 +265,12 @@
       "round": 1,
       "commit": "b514aed38404958b27d7decdf5fc7bd79d1f20df",
       "run": "b58588da-19ca-473d-876b-d8e0ddb18397",
+      "outcome": "clean"
+    },
+    {
+      "round": 1,
+      "commit": "8b2bfa9dffeffe7393d8476f035028a49e4ff600",
+      "run": "73dd5e83-5b67-4bcd-bcab-8b512bb2e2ce",
       "outcome": "clean"
     }
   ]
