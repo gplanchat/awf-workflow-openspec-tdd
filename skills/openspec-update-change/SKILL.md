@@ -14,7 +14,7 @@ Revise a change's existing planning artifacts and keep them coherent. Never edit
 
 **Store selection:** If the user names a store (a store is a standalone OpenSpec repo registered on this machine) or the work lives in one, run `openspec store list --json` to discover registered store ids, then pass `--store <id>` on the commands that read or write specs and changes (`new change`, `status`, `instructions`, `list`, `show`, `validate`, `archive`, `doctor`, `context`, `view`). Other commands do not take the flag. Hints printed by commands already carry the flag; keep it on follow-ups. Without a store, commands act on the nearest local `openspec/` root.
 
-**Input**: Optionally specify a change name. If omitted, check if it can be inferred from conversation context. If vague or ambiguous you MUST prompt for available changes.
+**Input**: Optionally specify a change name. If omitted, check if it can be inferred from conversation context. Outside `flow-update`, if vague or ambiguous you MUST prompt for available changes.
 
 **Steps**
 
@@ -23,7 +23,7 @@ Revise a change's existing planning artifacts and keep them coherent. Never edit
    If a name is provided, use it. Otherwise:
    - Infer from conversation context if the user mentioned a change
    - Auto-select if only one active change exists
-   - If ambiguous, run `openspec list --json` to get available changes sorted by most recently modified, and ask the user to select one
+   - If ambiguous, run `openspec list --json` to get available changes sorted by most recently modified, and, outside `flow-update`, ask the user to select one
 
    When prompting, present the top 3-4 most recently modified changes as options, showing:
    - Change name
@@ -61,7 +61,7 @@ Revise a change's existing planning artifacts and keep them coherent. Never edit
    - If the change is already coherent, say so and make no edits.
 
 5. **Confirm and apply, one artifact at a time**
-   - Show each proposed revision and why. Write only after the user confirms.
+   - Show each proposed revision and why. Outside `flow-update`, write only after the user confirms.
    - If the user rejects a revision, do not write it - leave that artifact unchanged.
    - When a substantial rewrite is needed, get that artifact's rules and template first:
      ```bash
@@ -85,12 +85,13 @@ After each invocation, show:
 - **Manual tasks**: a task without slices ends its line with `Verified by: \`<command>\`` (or `Vérifié par : \`<command>\``), the command that decides whether its box gets checked, or with `Verified by: Manual` when no command exists. The `manual` gate of `flow-propose` and `flow-update` fails on a manual task with neither; without a command, `flow-apply` leaves the task open.
 - **Test strategy**: when the revision adds or changes a scenario, update the test strategy: `design.md` ends with a `## Test strategy` section: for each scenario of the specs, the test level that proves it (unit for a domain rule, functional for a use case with in-memory adapters, integration for an adapter against the real service) and why. Choose the lowest level that proves the behaviour. Each slice of a language that declares `levels` in `.awf/languages.yaml` carries its level next to its language tag, `  - [ ] 2.1.1 [php] [unit] text`, and one slice holds the tests of one level: a task that needs a unit and an integration test gets two slices. The `levels` gate of `flow-propose` and `flow-update` fails on a slice without a level.
 - **EGM review**: `flow-review` then checks the change against the standards of the Elephant-Goldfish Model (`feature-spec-standard.md` and `implementation-readiness-standard.md` of the EGM plugin). Write for that bar: `proposal.md` states the problem, the goals and the non-goals; `design.md` lists the alternatives considered and the reason each one is rejected, then the risks and limits (failure modes, security, scale) with their mitigation; `tasks.md` leaves no design choice to the implementer (schema, API path, dependency, handling of a new edge case are decided in the change).
+- **Missing decision**: inside `flow-update`, nobody answers. The workflow gives the name of the change, and the request is the confirmation of the edits it settles: write them without waiting. When a decision is missing (the request is empty, contradicts the existing change or a decision already taken, or leaves open a structuring choice that nobody made), write `.awf/status/missing-decision.md` before you create or change any artifact, then stop. Its first line starts with `Decision:` and names the missing decision, its second line starts with `Question:` and gives the question to ask. For a missing decision, writing the file replaces asking the user. A request that changes the intent of the change contradicts the existing change: write the file instead of recommending a fresh start. Do not write this file for a choice that the repository or the request settles, or that you can make and record in `design.md`, and never write it when fixing a gate.
 
 **Guardrails**
 - Planning artifacts only - NEVER edit implementation code. If the revised plan implies code changes, stop and point to `/opsx:apply`.
 - Use the artifact ids and paths reported by `openspec status`; never branch on hardcoded artifact names.
 - Edit only the concrete files in `existingOutputPaths`; never write to a glob `resolvedOutputPath`.
 - Do not advance the build frontier: no new artifacts, no new files under glob artifacts - that is `/opsx:continue`'s job.
-- Confirm every edit with the user before writing.
-- If the request changes the change's *intent* rather than refining it, recommend starting fresh with `/opsx:new` (the "Update vs. Start Fresh" heuristic).
+- Outside `flow-update`, confirm every edit with the user before writing.
+- Outside `flow-update`, if the request changes the change's *intent* rather than refining it, recommend starting fresh with `/opsx:new` (the "Update vs. Start Fresh" heuristic).
 - `/opsx:continue` and `/opsx:new` may not be installed (core profile). When suggesting one that is unavailable, point to the CLI instead: `openspec status --change "<name>" --json` shows the next artifact and `openspec instructions <artifact-id> --change "<name>" --json` explains how to create it.

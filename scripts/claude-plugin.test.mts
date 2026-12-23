@@ -202,3 +202,8 @@ test('brainstorm.md: after the second round, Step 3 and Continue refining are le
   assert.match(four, /`?Continue refining/);
   assert.match(four, /\/flow:propose <change>/);
 });
+
+test('propose.md, update.md and resolve.md: the step on a failed workflow quotes the missing decision', () => {
+  const silent = ['propose.md', 'update.md', 'resolve.md'].filter((command) => !step(command, 5).includes('missing-decision.md'));
+  assert.deepEqual(silent, []);
+});

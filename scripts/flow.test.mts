@@ -1284,3 +1284,35 @@ for (const name of ['propose', 'update']) {
     assert.match(block(text, 'report_decision'), /\{\{\.states\.decision\.Stderr\}\}/);
   });
 }
+
+// An instruction file of the drafting agent on one line, so that a line break in it does not change a check.
+const instructions = (path: string) => readFileSync(join(WORKFLOWS, '..', path), 'utf8').replace(/\s+/g, ' ');
+
+test('the instructions of the drafting agent say how to report a missing decision, and none asks to stop without the file', () => {
+  const parts = ['.awf/status/missing-decision.md', 'Decision:', 'Question:', 'empty', 'contradicts', 'structuring choice'];
+  const files = ['prompts/flow-agent.md', 'skills/openspec-writer/SKILL.md', 'skills/openspec-propose/SKILL.md', 'skills/openspec-update-change/SKILL.md'];
+  const missing = files.flatMap((path) => parts.filter((part) => !instructions(path).includes(part)).map((part) => `${path}: ${part}`));
+  assert.deepEqual(missing, []);
+
+  const stops: [string, string][] = [
+    ['prompts/flow-agent.md', 'If the request is empty or contradicts the existing change, stop and say what is missing instead of guessing.'],
+    ['skills/openspec-writer/SKILL.md', 'If the input is ambiguous or the existing change contradicts the request, stop and say what is missing instead of guessing.'],
+  ];
+  for (const [path, sentence] of stops) assert.ok(!instructions(path).includes(sentence), `${path} still holds: ${sentence}`);
+  assert.ok(instructions('skills/openspec-writer/SKILL.md').includes('except `missing-decision.md`'), 'the writer profile must allow this file under .awf/status/');
+  assert.ok(instructions('skills/openspec-propose/SKILL.md').includes('replaces asking the user'), 'openspec-propose must say that the file replaces asking the user');
+});
+
+test('the procedure of an update asks the user or waits for a confirmation only outside flow-update', () => {
+  const skill = instructions('skills/openspec-update-change/SKILL.md');
+  const replacements: [current: string, next: string][] = [
+    ['If vague or ambiguous you MUST prompt for available changes.', 'Outside `flow-update`, if vague or ambiguous you MUST prompt for available changes.'],
+    ['and ask the user to select one', 'and, outside `flow-update`, ask the user to select one'],
+    ['Write only after the user confirms.', 'Outside `flow-update`, write only after the user confirms.'],
+    ['Confirm every edit with the user before writing.', 'Outside `flow-update`, confirm every edit with the user before writing.'],
+    ["If the request changes the change's *intent* rather than refining it, recommend starting fresh", "Outside `flow-update`, if the request changes the change's *intent* rather than refining it, recommend starting fresh"],
+  ];
+  assert.deepEqual(replacements.map(([current]) => current).filter((text) => skill.includes(text)), [], 'instructions not limited to a use outside flow-update');
+  assert.deepEqual(replacements.map(([, next]) => next).filter((text) => !skill.includes(text)), [], 'instructions missing from the skill');
+  assert.ok(skill.includes('replaces asking the user'), 'the skill must say that the file replaces asking the user');
+});

@@ -27,7 +27,9 @@ Revise the artifacts of an existing change: `flow-update` runs the drafting agen
 
 5. If the workflow fails, show the failed phase and the path of the report, without retrying:
    - `input`: an input is invalid; quote the message of the script;
-   - `agent`: the agent failed before the gates;
+   - `agent`: the agent failed before the gates, or a decision is missing. When `.awf/status/missing-decision.md`
+     exists where the workflow ran, quote it, ask the user its question, and give the command to run again in that
+     folder with the answer added to the request;
    - `gate`: a gate fails; quote the gates of `.awf/status/flow-gate.failed` and the output of `.awf/status/flow-gate.log`;
    - `commit`: the commit of the workflow failed.
 

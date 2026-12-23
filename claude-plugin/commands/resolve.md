@@ -31,7 +31,8 @@ approved fixes go to `flow-resolve`, which hands them to `flow-update`, whose ga
    awf run openspec-tdd/flow-resolve --input change=<change> --input fixes="<approved fixes>"
    ```
 
-   Give the report of `.awf/status/flow-update.json`. If the workflow fails, show its failed phase and stop.
+   Give the report of `.awf/status/flow-update.json`. If the workflow fails, show its failed phase and stop;
+   when the phase is `agent` and `.awf/status/missing-decision.md` exists in that folder, quote it too.
 
 6. Review the change again: read `${CLAUDE_PLUGIN_ROOT}/commands/review.md` and follow its steps 2 to 5.
 
