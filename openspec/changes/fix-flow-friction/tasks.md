@@ -37,8 +37,8 @@
 
 ## 5. Files of a review (design D5)
 
-- [ ] 5.1 In `scripts/egm-review.sh`, make `init` remove only the files of the review, add the helper `answers`, and use it in `count`, `count_downgraded`, `record` and `op_findings`. Rewrite the header comment of `init`. Change step 4, the guardrails and `allowed-tools` of `claude-plugin/commands/resolve.md` as in design D5
-  - [ ] 5.1.1 [ts] [functional] In `scripts/egm-review.test.mts`: one test per scenario of the first two requirements of `specs/egm-review/spec.md`; the test of the counts also checks that the recorded `egm-review.json` holds no finding of `classification.json`; the test "A new run on a waiting round" stays unchanged. In `scripts/claude-plugin.test.mts`: step 4 of `resolve.md` holds `.awf/status/egm/goldfish_review_report.md` and `.awf/status/egm/approved-fixes.md`. Then change the script and the command
+- [x] 5.1 In `scripts/egm-review.sh`, make `init` remove only the files of the review, add the helper `answers`, and use it in `count`, `count_downgraded`, `record` and `op_findings`. Rewrite the header comment of `init`. Change step 4, the guardrails and `allowed-tools` of `claude-plugin/commands/resolve.md` as in design D5
+  - [x] 5.1.1 [ts] [functional] In `scripts/egm-review.test.mts`: one test per scenario of the first two requirements of `specs/egm-review/spec.md`; the test of the counts also checks that the recorded `egm-review.json` holds no finding of `classification.json`; the test "A new run on a waiting round" stays unchanged. In `scripts/claude-plugin.test.mts`: step 4 of `resolve.md` holds `.awf/status/egm/goldfish_review_report.md` and `.awf/status/egm/approved-fixes.md`. Then change the script and the command
 - [ ] 5.2 [docs] In `README.md`, section "Review a change with EGM": say which files of `.awf/status/egm/` a new review removes, that it keeps the others, and where `/flow:resolve` saves `goldfish_review_report.md` and `approved-fixes.md`. Verified by: `grep -q 'goldfish_review_report.md' README.md && grep -q 'approved-fixes.md' README.md`
 
 ## 6. Validation and release

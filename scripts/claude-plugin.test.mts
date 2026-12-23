@@ -251,6 +251,13 @@ test('propose.md, update.md and resolve.md: the step on a failed workflow quotes
   assert.deepEqual(silent, []);
 });
 
+test('resolve.md: step 4 saves the report and the approved fixes next to the review, and says that a new review keeps them', () => {
+  const four = step('resolve.md', 4);
+  for (const file of ['goldfish_review_report.md', 'approved-fixes.md']) assert.ok(four.includes(`.awf/status/egm/${file}`), `step 4 does not name .awf/status/egm/${file}`);
+  assert.match(four, /new\s+review\s+keeps/);
+  assert.match(readFileSync(join(COMMANDS, 'resolve.md'), 'utf8'), /^allowed-tools: .*\bWrite\b/m);
+});
+
 test('setup.md: step 2 offers to keep the global pack with pack: global', () => {
   assert.match(step('setup.md', 2), /pack: global/);
 });
