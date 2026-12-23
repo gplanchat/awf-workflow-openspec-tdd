@@ -337,6 +337,24 @@ cd .worktrees/propose-<change>
 awf run openspec-tdd/flow-propose --input change=<change> --input request="<your request, with the answer>"
 ```
 
+Started from the root of the repository, `flow-propose`, `flow-update`, `flow-resolve`, `flow-sync` and `flow-archive`
+bring an existing branch `docs/propose-<change>` up to date with the local base branch (`BASE_BRANCH`, `main` by
+default), then give the command to run again inside `.worktrees/propose-<change>`. The update is a fast-forward when the
+branch has no commit of its own, a merge commit otherwise. It fetches nothing: pull the base branch first if the remote
+is ahead.
+
+When the branch is behind and the only uncommitted files are the `egm-review.json` and `egm-review.md` of the change, the
+workflow commits them before the update. Other uncommitted files and conflicts stop the workflow, and its message gives
+the reason:
+
+| Cause | State of the branch | What to do |
+|---|---|---|
+| The worktree has other uncommitted files, untracked files included | Nothing is committed or merged. | Commit or remove these files, then run again from the root. |
+| The merge conflicts | The merge is aborted; the commit of the two review files stays. The message lists the files in conflict. | Run `cd .worktrees/propose-<change> && git merge main` (or your base branch), resolve and commit, then run again. |
+
+`flow-accept`, a run started inside the worktree and a [Susan run](#run-the-workflows-in-a-susan-run) take the branch as
+it is. To work on the latest base branch, start from the root.
+
 To merge a change that `flow-apply` applied, run the merge operation of the command contract from the root of main.
 It runs the merge checks of the registry, and aborts the merge when one fails:
 
@@ -398,8 +416,10 @@ question elsewhere, a dashboard for example, declare `ask` in `.awf/commands.yam
 `openspec/changes/<change>/egm-review.json` and `egm-review.md`, and appends to `rounds` in `egm-review.json` one entry
 per round, `{round, commit, run, outcome}`. The outcome is `clean` or `waiting` after the report, then `accepted`,
 `revise` or `abandoned` after your answer. In a local run (without `NEXUS_AGENT_RUN_ID`), the two files stay
-uncommitted in the change until the next commit of the flow; in a Susan run, they are committed alone. On the base
-branch, on a detached `HEAD` and outside a git work tree, nothing is written in the change, and every review is round 1.
+uncommitted in the change until the next commit of the flow. That commit holds these two files only when a workflow
+started from the root [updates a proposal branch](#workflows) that is behind the base branch. In a Susan run, they are
+committed alone. On the base branch, on a detached `HEAD` and outside a git work tree, nothing is written in the change,
+and every review is round 1.
 
 A review after a `revise` is round 2: the reviewer brief holds the findings of round 1 and the diff of the change since
 the commit of round 1, and the question offers `proceed` and `abandon` only. No third round starts. To start the review
@@ -569,12 +589,10 @@ describes them.
 
 ## Known limitations
 
-- After `flow-accept` merges `docs/propose-<change>` into main, the branch and its worktree stay. `flow-sync` and
-  `flow-archive` run on that branch again, which holds neither the code nor the checked boxes of `tasks.md` that
-  the branch of the change brought to main, and no workflow merges their commits into main. Until a fix lands, delete the
-  branch and its worktree after the acceptance, so that `flow-sync` creates a new one from main, then merge the
-  result by hand.
-
+- After `flow-accept` merges `docs/propose-<change>` into main, the branch and its worktree stay. You do not need to
+  delete them, provided that you start `/flow:sync` from the root once the code of the change is merged into main: the
+  branch then receives the code and the checked boxes of `tasks.md` (see [Workflows](#workflows)). No workflow merges the
+  commits of `flow-sync` and `flow-archive` into main: merge `docs/propose-<change>` by hand after the archive.
 - The pack needs awf 0.11.10 or later: with 0.11.8 and earlier, `call_workflow` to a workflow of a pack fails
   ([awf-project/cli#426](https://github.com/awf-project/cli/issues/426)), and 0.11.9 does not find a workflow of a
   pack on `awf resume` ([awf-project/cli#433](https://github.com/awf-project/cli/issues/433)).
