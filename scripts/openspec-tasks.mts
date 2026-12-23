@@ -22,6 +22,7 @@
 //   openspec-tasks.sh check-manual <change>  fails (30) if a criterion or an open manual task without a command does not carry "Manual"
 //   openspec-tasks.sh check-levels <change>  fails (30) if an open slice of a language that declares `levels` has no level tag, or one it does not declare
 //   openspec-tasks.sh check-premerge <change>  fails (30) if a criterion, checked or not, runs the sync check (`flow.sh gate synced`), which only passes after the merge
+//   openspec-tasks.sh check-boxes <change>   fails (30) if a line holds a box that is not the opening of a task, a slice or a criterion at its place; inline code does not count
 //   openspec-tasks.sh pyramid <change>       JSON: test files per level, for each language that declares `levels`, in the project and in the change
 //   openspec-tasks.sh verify-dod <change> --replay   reruns the command of every criterion, checked ones included, without touching the boxes (code 30 at the first failure)
 //   openspec-tasks.sh dod-fingerprint <change> [expected]   SHA-256 of the Definition of Done section; with an expected fingerprint, fails (30) if it differs
@@ -81,7 +82,7 @@ export abstract class OpenspecTasksError extends Error {
 
 export class UsageError extends OpenspecTasksError {
   public constructor() {
-    super('Usage: openspec-tasks.sh list|ids|close-reviews|commit-checks|record-run-tasks|dod|verify-dod|check-deltas|check-synced|check-premerge|prune-specs|branch|check-name <change> | check-dod <change> <id> | batches <change> [--max-tasks N] | check <change> <id> | get <change> <id> <field> | report <change> <done|failed> | task-report <change> <id> <done|failed|skipped>.');
+    super('Usage: openspec-tasks.sh list|ids|close-reviews|commit-checks|record-run-tasks|dod|verify-dod|check-deltas|check-synced|check-premerge|check-boxes|prune-specs|branch|check-name <change> | check-dod <change> <id> | batches <change> [--max-tasks N] | check <change> <id> | get <change> <id> <field> | report <change> <done|failed> | task-report <change> <id> <done|failed|skipped>.');
   }
 }
 
@@ -168,6 +169,22 @@ export class UndeclaredManualCriterion extends DodGateRefused {
 export class CriterionNeedsSync extends DodGateRefused {
   public constructor(change: string, ids: readonly string[]) {
     super('A Definition of Done criterion runs the sync check, which cannot pass: the final review of /flow:apply runs the criteria before the merge into main, and /flow:sync carries the deltas into the main specs after it. Remove the criterion from tasks.md, and from the Definition of Done baseline of openspec/config.yaml when it comes from there: /flow:sync checks the main specs itself.', change, ids);
+  }
+}
+
+/** Lines of tasks.md hold a box that no parser reads: `lines` gives their numbers (exit code 30). */
+export class UnreadBoxes extends OpenspecTasksError {
+  public readonly change: string;
+  public readonly lines: readonly number[];
+
+  public constructor(change: string, lines: readonly number[]) {
+    super(`tasks.md holds a box that the tools do not read. Write one box per line, in one of these forms:
+  task, at the start of the line: "- [ ] <n>.<n> text"
+  slice, after exactly two spaces: "  - [ ] <n>.<n>.<n> [<language>] text"
+  criterion, at the start of the line, in the Definition of Done section: "- [ ] D<n> text"
+Put a box that the text only cites between backticks.`);
+    this.change = change;
+    this.lines = lines;
   }
 }
 
@@ -739,6 +756,20 @@ export function criteria(content: string): Criterion[] {
     if (match !== null) found.push({ id: match[2] ?? '', text: match[3] ?? '', command: match[4] ?? null, done: match[1] === 'x' });
   }
   return found;
+}
+
+const INLINE_CODE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g;
+const BOX = /- \[[ x]\]/g;
+
+/** Numbers of the lines that hold more boxes, outside inline code, than the parsers read there. */
+export function unreadBoxes(content: string): number[] {
+  let inDod = false;
+  return content.split('\n').flatMap((line, index) => {
+    if (line.startsWith('## ')) inDod = DOD_HEADING.test(line);
+    const boxes = line.replace(INLINE_CODE, '`').match(BOX)?.length ?? 0;
+    const read = TASK_LINE.test(line) || SLICE_LINE.test(line) || (inDod && CRITERION_LINE.test(line));
+    return boxes > (read ? 1 : 0) ? [index + 1] : [];
+  });
 }
 
 export function checkCriterion(content: string, id: string, change = ''): string {
@@ -1398,6 +1429,11 @@ export function run(argv: string[]): string {
     if (ids.length > 0) throw new CriterionNeedsSync(change, ids);
     return 'No Definition of Done criterion runs the sync check.\n';
   }
+  if (command === 'check-boxes' && id === undefined) {
+    const lines = unreadBoxes(read(change));
+    if (lines.length > 0) throw new UnreadBoxes(change, lines);
+    return 'The tools read every box of tasks.md.\n';
+  }
   if (command === 'check-deltas' && id === undefined) return checkDeltas(change);
   if (command === 'check-synced' && id === undefined) return checkSynced(change);
   if (command === 'prune-specs' && id === undefined) return pruneSpecs(change);
@@ -1431,6 +1467,9 @@ if (import.meta.main) {
       process.exit(30);
     } else if (error instanceof DodGateRefused) {
       process.stderr.write(`${error.message} Change: ${error.change}, criteria: ${error.ids.join(' ')}.\n`);
+      process.exit(30);
+    } else if (error instanceof UnreadBoxes) {
+      process.stderr.write(`${error.message} Change: ${error.change}, lines: ${error.lines.join(' ')}.\n`);
       process.exit(30);
     } else if (error instanceof CriterionNotOpen) {
       process.stderr.write(`${error.message} Change: ${error.change}, criterion: ${error.id}.\n`);

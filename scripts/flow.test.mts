@@ -419,7 +419,7 @@ test('report exits 2 for invalid arguments and writes no report', () => {
 // flow-gate and flow-commit: the five drafting workflows call them through call_workflow.
 const WORKFLOWS = join(dirname(FLOW), '..', 'workflows');
 const DRAFTING = ['propose', 'update', 'sync', 'archive', 'accept'];
-const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'manual', 'levels', 'premerge', 'waivers'];
+const GATES = ['scope', 'validation', 'deltas', 'synced', 'dod', 'boxes', 'manual', 'levels', 'premerge', 'waivers'];
 
 for (const name of DRAFTING) {
   test(`flow-${name} calls flow-gate and flow-commit through call_workflow`, () => {
@@ -587,6 +587,77 @@ test('flow-gate runs the premerge gate for propose and update only, between leve
   assert.match(state, /flow\.sh gate premerge .*\|\| echo premerge >> \.awf\/status\/flow-gate\.failed$/m);
   assert.match(state, /^ {4}on_success: waivers$/m);
   assert.match(block(text, 'levels'), /^ {4}on_success: premerge$/m);
+});
+
+// Runs the boxes gate on the change "existing" with these lines of tasks.md.
+function boxes(...lines: string[]) {
+  const root = project();
+  writeFileSync(join(root, 'openspec/changes/existing/tasks.md'), `${lines.join('\n')}\n`);
+  return flow(root, 'gate', 'boxes', 'existing');
+}
+
+// Checks the code 30, the line numbers and the three forms that the tools read.
+function rejectsBoxes(run: ReturnType<typeof flow>, ...lines: number[]) {
+  assert.equal(run.code, 30, run.out);
+  assert.match(run.out, new RegExp(`lines: ${lines.join(' ')}\\.`));
+  for (const form of ['"- [ ] <n>.<n> text"', '"  - [ ] <n>.<n>.<n> [<language>] text"', '"- [ ] D<n> text"']) assert.ok(run.out.includes(form), `missing form ${form}: ${run.out}`);
+}
+
+// Definition of Done, then a task and its slice, all at their place: 9 lines.
+const READ_BOXES = [
+  '## Definition of Done', '', '- [ ] D1 The suite passes. Verified by: `make test`', '- [x] D2 The export works. Verified by: Manual', '',
+  '## 3. Export', '', '- [x] 3.3 Prepare the export', '  - [ ] 3.3.1 [ts] Prepare the export',
+];
+
+test('gate boxes returns 30 for a box in the middle of a line, with the line number and the form of a task', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '', '', '- [ ] 3.4 Add the export - [ ] 3.5 Add the import'), 12);
+});
+
+test('gate boxes returns 30 for a checked box after a sentence, with the line number', () => {
+  rejectsBoxes(boxes(...READ_BOXES, 'See the export. - [x] 3.5 Add the import'), 10);
+});
+
+test('gate boxes returns 30 for a box without a number, with the line number and the form of a task', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '- [ ] Add the import'), 10);
+});
+
+test('gate boxes returns 30 for a slice after four spaces or none, with the line number and the form of a slice', () => {
+  for (const indent of ['    ', '']) rejectsBoxes(boxes(...READ_BOXES, `${indent}- [ ] 3.4.1 [ts] Add the export`), 10);
+});
+
+test('gate boxes returns 30 for a criterion outside the Definition of Done, with the line number', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '- [ ] D5 The export works. Verified by: Manual'), 10);
+});
+
+test('gate boxes gives the numbers of both lines for two unread boxes, one after a criterion and one after a slice', () => {
+  const lines = [...READ_BOXES];
+  lines[3] += ' - [ ] D3 The import works';
+  lines[8] += ' - [ ] 3.3.2 [ts] Prepare the import';
+  rejectsBoxes(boxes(...lines), 4, 9);
+});
+
+test('gate boxes returns 0 when tasks, slices and criteria are at their place', () => {
+  const run = boxes(...READ_BOXES);
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate boxes returns 0 for a box cited in inline code', () => {
+  const run = boxes(...READ_BOXES, '- [ ] 3.4 Describe the box `- [ ] 1.1` and the box ``- [x] 1.2``');
+  assert.equal(run.code, 0, run.out);
+});
+
+test('gate boxes returns 30 for a box after inline code', () => {
+  rejectsBoxes(boxes(...READ_BOXES, '`export` - [ ] 3.5 Add the import'), 10);
+});
+
+// The filter on the command covers both scenarios: an unread box fails propose and update, and the gate does not run for the others.
+test('flow-gate runs the boxes gate for propose and update only, between dod and manual', () => {
+  const text = readFileSync(join(WORKFLOWS, 'flow-gate.yaml'), 'utf8');
+  const state = block(text, 'boxes');
+  assert.match(state, /case '\{\{\.inputs\.command\}\}' in propose\|update\) ;; \*\) exit 0 ;; esac/);
+  assert.match(state, /flow\.sh gate boxes .*\|\| echo boxes >> \.awf\/status\/flow-gate\.failed$/m);
+  assert.match(state, /^ {4}on_success: manual$/m);
+  assert.match(block(text, 'dod'), /^ {4}on_success: boxes$/m);
 });
 
 // Checks that an instruction file of the drafting agent excludes the criteria that need the merge, whatever its line breaks.

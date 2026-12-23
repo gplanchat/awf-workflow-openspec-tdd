@@ -31,6 +31,8 @@
 # gate synced <change>                             30 when openspec/specs/ misses an ADDED, MODIFIED or RENAMED
 #                                                  requirement of a delta, or still holds a REMOVED one
 # gate dod <change>                                30 when the Definition of Done section of tasks.md cannot be read
+# gate boxes <change>                              30 when a line of tasks.md holds a box that is not the opening of a task, a
+#                                                  slice or a criterion at its place (inline code does not count)
 # gate manual <change>                             30 when a criterion or an open manual task has neither a "Verified by"
 #                                                  command nor the "Manual" mention
 # gate levels <change>                             30 when an open slice of a language with `levels` declares no test level
@@ -338,13 +340,14 @@ gate() {
     deltas) gate_tool "A delta of ${1:-?} is longer than allowed:" bash "$(dirname "$0")/openspec-tasks.sh" check-deltas "${1:-}" ;;
     synced) gate_tool "The main specs do not carry the deltas of ${1:-?}:" bash "$(dirname "$0")/openspec-tasks.sh" check-synced "${1:-}" ;;
     dod) gate_tool "The Definition of Done of ${1:-?} cannot be read:" bash "$(dirname "$0")/openspec-tasks.sh" dod "${1:-}" ;;
+    boxes) gate_tool "tasks.md of ${1:-?} holds a box that the tools do not read:" bash "$(dirname "$0")/openspec-tasks.sh" check-boxes "${1:-}" ;;
     manual) gate_tool "A criterion or a manual task of ${1:-?} has no command and no \"Manual\" mention:" bash "$(dirname "$0")/openspec-tasks.sh" check-manual "${1:-}" ;;
     levels) gate_tool "A slice of ${1:-?} declares no test level:" bash "$(dirname "$0")/openspec-tasks.sh" check-levels "${1:-}" ;;
     premerge) gate_tool "The Definition of Done of ${1:-?} has a criterion that cannot pass before the merge:" bash "$(dirname "$0")/openspec-tasks.sh" check-premerge "${1:-}" ;;
     open) gate_open "$@" ;;
     replay) gate_tool "The replay of the Definition of Done of ${1:-?} fails:" bash "$(dirname "$0")/openspec-tasks.sh" verify-dod "${1:-}" --replay ;;
     archive) gate_archive "$@" ;;
-    *) die 2 "Unknown gate \"$name\"." "The unit gates are scope, explore, validation, deltas, synced, dod, manual, levels, premerge, open, replay and archive." ;;
+    *) die 2 "Unknown gate \"$name\"." "The unit gates are scope, explore, validation, deltas, synced, dod, boxes, manual, levels, premerge, open, replay and archive." ;;
   esac
 }
 
