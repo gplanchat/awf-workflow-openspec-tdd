@@ -210,6 +210,21 @@ Add `--global` to install it for every project, or `@0.14.1` to pin a version. T
 awf workflow info openspec-tdd
 ```
 
+By default, the check of `/flow:setup`, in the [Claude Code plugin](#drive-the-workflows-from-claude-code), requires the
+pack in the project and reports one installed with `--global` only. To keep the global pack, add this line to
+`.awf/commands.yaml` in the main worktree:
+
+```yaml
+pack: global
+```
+
+As long as the project has no copy in `.awf/workflow-packs/openspec-tdd`, the check then accepts a global pack whose
+version is at least the one that the plugin calls. It still reports an older global pack, or no pack at all, with an
+install command that holds `--global`. If the project has a copy, the check reads that copy and ignores the line.
+
+An agent confined to the project cannot read the skills of a global pack outside a workflow. If your agents are
+confined, install the pack in the project.
+
 ## Configure your project
 
 The pack calls no project tool directly. It reads two files at the root of your repository.
@@ -217,7 +232,7 @@ The pack calls no project tool directly. It reads two files at the root of your 
 | File | Required | Content |
 |---|---|---|
 | `.awf/languages.yaml` | yes | The language registry: for each language key, the slice workflow, the test file patterns, and the commands for RED, GREEN, each review tool and the merge checks. |
-| `.awf/commands.yaml` | no | The command contract: replaces the git defaults for worktrees, merges and parallel tasks. |
+| `.awf/commands.yaml` | no | The command contract: replaces the git defaults for worktrees, merges and parallel tasks. The line `pack: global` states that the project uses the [global pack](#install). |
 
 Start from the examples:
 

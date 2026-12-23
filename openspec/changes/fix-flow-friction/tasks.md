@@ -27,7 +27,7 @@
 
 - [x] 3.1 Read `pack: global` in `claude-plugin/scripts/setup.sh` and give the four lines of the table of design D3. Describe the line in the header comments of `setup.sh` and `scripts/commands.sh`, and as a commented example in `examples/commands.yaml`. Change steps 2 and 3 and the guardrails of `claude-plugin/commands/setup.md`
   - [x] 3.1.1 [ts] [functional] In `scripts/claude-plugin.test.mts`: the type `Fake` gains `commands`, the text that `setup` writes to `.awf/commands.yaml`. One test per scenario of `specs/pack-setup/spec.md`, with `localPack: false`; the quoted value and a trailing comment are accepted too. With `pack: global` and a copy in the project at version 0.1.1, the `Fix:` has no `--global`. Step 2 of `setup.md` holds `pack: global`, and step 3 holds `XDG_DATA_HOME`. Then change the script, the command, the comment and the example
-- [ ] 3.2 [docs] In `README.md`, section "Install", describe the line `pack: global` of `.awf/commands.yaml` next to `--global`: what the check of `/flow:setup` then accepts and reports, and the limit for an agent confined to the project. In the table of "Configure your project", mention the line in the row of `.awf/commands.yaml`. Verified by: `test $(grep -c 'pack: global' README.md) -ge 2`
+- [x] 3.2 [docs] In `README.md`, section "Install", describe the line `pack: global` of `.awf/commands.yaml` next to `--global`: what the check of `/flow:setup` then accepts and reports, and the limit for an agent confined to the project. In the table of "Configure your project", mention the line in the row of `.awf/commands.yaml`. Verified by: `test $(grep -c 'pack: global' README.md) -ge 2`
 
 ## 4. Gate boxes (design D4)
 
