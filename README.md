@@ -432,6 +432,14 @@ awf resume <run> --from check --input egm_decision=proceed
 `proceed` accepts the change with its Blockers; `revise` and `abandon` end the run in the state `declined`. To file the
 question elsewhere, a dashboard for example, declare `ask` in `.awf/commands.yaml`.
 
+**Files of a review.** When it starts a round, `flow-review` removes from `.awf/status/egm/` the files of the previous
+review: `<reviewer>.json` and `<reviewer>.err` of each reviewer, `review.md` and `round`. It keeps every other file of
+that folder. `/flow:resolve` saves two files there, in the folder where the change is drafted
+(`.worktrees/propose-<change>` when it exists, otherwise the root of the repository):
+
+- `.awf/status/egm/goldfish_review_report.md`: the report of the EGM skill `egm-resolve`;
+- `.awf/status/egm/approved-fixes.md`: the list of the fixes you approved.
+
 **Rounds.** On any branch other than `${BASE_BRANCH:-main}`, `flow-review` records the report in the change,
 `openspec/changes/<change>/egm-review.json` and `egm-review.md`, and appends to `rounds` in `egm-review.json` one entry
 per round, `{round, commit, run, outcome}`. The outcome is `clean` or `waiting` after the report, then `accepted`,
