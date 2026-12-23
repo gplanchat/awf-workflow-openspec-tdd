@@ -10,7 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 // The tests also run inside an agent step, whose session is not "attended": it is forced here.
 // The run mode (NEXUS_AGENT_RUN_ID) is off unless a test sets it, even when the suite itself runs in a Susan run.
-const ATTENDED: Record<string, string | undefined> = { ...process.env, CLAUDE_CODE_SESSION_ATTENDED: '1' };
+// `init` creates commits: the identity makes the tests pass on a machine without one.
+const ATTENDED: Record<string, string | undefined> = {
+  ...process.env, CLAUDE_CODE_SESSION_ATTENDED: '1',
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+};
 delete ATTENDED.NEXUS_AGENT_RUN_ID;
 const RUN = { NEXUS_AGENT_RUN_ID: 'run-1' };
 const FLOW = join(dirname(fileURLToPath(import.meta.url)), 'flow.sh');
@@ -1315,4 +1319,203 @@ test('the procedure of an update asks the user or waits for a confirmation only 
   assert.deepEqual(replacements.map(([current]) => current).filter((text) => skill.includes(text)), [], 'instructions not limited to a use outside flow-update');
   assert.deepEqual(replacements.map(([, next]) => next).filter((text) => !skill.includes(text)), [], 'instructions missing from the skill');
   assert.ok(skill.includes('replaces asking the user'), 'the skill must say that the file replaces asking the user');
+});
+
+// ---- Update of the proposal branch: init brings the base branch into docs/propose-<change>, except for accept and in a run.
+
+const BRANCH = 'docs/propose-existing';
+const TREE = '.worktrees/propose-existing';
+const REVIEW = ['openspec/changes/existing/egm-review.json', 'openspec/changes/existing/egm-review.md'];
+
+// Commits this file alone (`git add -A` at the root would add the worktrees) and returns the commit.
+function commitFile(cwd: string, file: string, content = 'x\n'): string {
+  writeFileSync(join(cwd, file), content);
+  git(cwd, 'add', '--', file);
+  git(cwd, 'commit', '-q', '-m', file);
+  return git(cwd, 'rev-parse', 'HEAD');
+}
+
+// notes.md on main, then the proposal branch of "existing" in its worktree, at the commit of main.
+function proposal(): { root: string; tree: string } {
+  const root = project();
+  commitFile(root, 'notes.md', 'base\n');
+  git(root, 'worktree', 'add', '-q', '-b', BRANCH, TREE, 'main');
+  return { root, tree: join(root, TREE) };
+}
+
+// The same line of notes.md changed on main and on the proposal branch.
+function conflict(): { root: string; tree: string } {
+  const { root, tree } = proposal();
+  commitFile(tree, 'notes.md', 'proposal\n');
+  commitFile(root, 'notes.md', 'main\n');
+  return { root, tree };
+}
+
+const tip = (cwd: string, ref = BRANCH) => git(cwd, 'rev-parse', ref);
+const uncommitted = (tree: string) => git(tree, 'status', '--porcelain', '--untracked-files=all');
+const filesOf = (cwd: string, commit: string) => git(cwd, 'show', '--name-only', '--format=', commit).split('\n');
+const mergeHead = (tree: string) => git(tree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD');
+
+test('init sync moves a proposal branch already merged to the commit of main, without a merge commit', () => {
+  const { root, tree } = proposal();
+  commitFile(tree, 'proposal.md');
+  git(root, 'merge', '-q', '--no-ff', '--no-edit', BRANCH);
+  const main = commitFile(root, 'later.md');
+  git(root, 'config', 'merge.ff', 'false');
+  assert.notEqual(tip(root), main);
+  const run = flow(root, 'init', 'sync', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), main);
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update merges main into a proposal branch that has its own commits', () => {
+  const { root, tree } = proposal();
+  const before = commitFile(tree, 'proposal.md');
+  const main = commitFile(root, 'later.md');
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(git(root, 'show', '-s', '--format=%P', BRANCH), `${before} ${main}`);
+  assert.ok(existsSync(join(tree, 'proposal.md')));
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update creates the worktree of an existing branch behind main with the latest commit of main', () => {
+  const root = project();
+  git(root, 'branch', BRANCH);
+  const main = commitFile(root, 'later.md');
+  assert.notEqual(tip(root), main);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), main);
+  assert.ok(existsSync(join(root, TREE, 'later.md')));
+});
+
+test('init update does not move a proposal branch up to date', () => {
+  const { root, tree } = proposal();
+  const before = commitFile(tree, 'proposal.md');
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+});
+
+test('init accept takes a proposal branch behind main as it is, with the files of a review uncommitted', () => {
+  const { root, tree } = proposal();
+  const main = commitFile(root, 'later.md');
+  dirty(tree, ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  assert.notEqual(before, main);
+  const run = flow(root, 'init', 'accept', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update commits the files of a review alone, then merges main', () => {
+  const { root, tree } = proposal();
+  const before = tip(root);
+  const main = commitFile(root, 'later.md');
+  dirty(tree, ...REVIEW);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.notEqual(tip(root), before, 'the branch must receive the review and main');
+  assert.equal(tip(root, `${BRANCH}^2`), main);
+  assert.equal(tip(root, `${BRANCH}^1^`), before, 'one commit for the review, before the merge');
+  assert.deepEqual(filesOf(root, `${BRANCH}^1`), REVIEW);
+  assert.equal(uncommitted(tree), '');
+  assert.ok(existsSync(join(tree, 'later.md')));
+});
+
+test('init update aborts the merge of main on a conflict, and names the branch, the files and the merge to do by hand', () => {
+  const { root, tree } = conflict();
+  const before = tip(root);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.ok(run.out.includes(BRANCH), run.out);
+  assert.match(run.out, /Files in conflict: notes\.md/);
+  assert.match(run.out, /git merge main/);
+  assert.equal(tip(root), before);
+  assert.equal(mergeHead(tree), '');
+  assert.equal(uncommitted(tree), '');
+});
+
+test('init update keeps the commit of a review when the merge of main then conflicts', () => {
+  const { root, tree } = conflict();
+  const before = tip(root);
+  dirty(tree, ...REVIEW);
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.equal(tip(root, `${BRANCH}^`), before, 'one more commit on the branch');
+  assert.deepEqual(filesOf(root, BRANCH), REVIEW);
+  assert.equal(mergeHead(tree), '');
+  assert.equal(uncommitted(tree), '');
+});
+
+test('init update exits 2 on uncommitted files other than those of a review behind main, and commits nothing', () => {
+  const { root, tree } = proposal();
+  commitFile(root, 'later.md');
+  dirty(tree, 'draft.md', ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /worktree \.worktrees\/propose-existing has uncommitted changes/);
+  assert.match(run.out, /Commit or remove them/);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update leaves the files of a review uncommitted on a proposal branch up to date', () => {
+  const { root, tree } = proposal();
+  dirty(tree, ...REVIEW);
+  const [before, status] = [tip(root), uncommitted(tree)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(tip(root), before);
+  assert.equal(uncommitted(tree), status);
+});
+
+test('init update exits 2 when main has archived the change that the old worktree still holds', () => {
+  const { root, tree } = proposal();
+  mkdirSync(join(root, 'openspec/changes/archive'));
+  git(root, 'mv', 'openspec/changes/existing', 'openspec/changes/archive/2026-01-01-existing');
+  git(root, 'commit', '-q', '-m', 'archive');
+  assert.ok(existsSync(join(tree, 'openspec/changes/existing')));
+  assert.notEqual(tip(root), tip(root, 'main'));
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /no longer in openspec\/changes/);
+  assert.equal(tip(root), tip(root, 'main'));
+});
+
+test('init update exits 2 when the worktree of the change is on another branch, and names it', () => {
+  const { root, tree } = proposal();
+  git(tree, 'switch', '-q', '-c', 'other');
+  commitFile(root, 'later.md');
+  const before = [tip(root, 'other'), tip(root)];
+  const run = flow(root, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /is on other\b/);
+  assert.deepEqual([tip(root, 'other'), tip(root)], before);
+});
+
+test('init update exits 2 when the base branch does not exist, and names it', () => {
+  const { root } = proposal();
+  const before = tip(root);
+  const run = flowEnv(root, { BASE_BRANCH: 'nope' }, 'init', 'update', 'existing');
+  assert.equal(run.code, 2, run.out);
+  assert.match(run.out, /base branch nope does not exist/);
+  assert.equal(tip(root), before);
+});
+
+test('run mode: init update takes a proposal branch behind main as it is', () => {
+  const origin = project();
+  git(origin, 'branch', BRANCH);
+  const main = commitFile(origin, 'later.md');
+  const before = tip(origin);
+  assert.notEqual(before, main);
+  const clone = runClone(origin);
+  const run = flowEnv(clone, RUN, 'init', 'update', 'existing');
+  assert.equal(run.code, 0, run.out);
+  assert.equal(git(clone, 'branch', '--show-current'), BRANCH);
+  assert.equal(tip(clone), before);
 });

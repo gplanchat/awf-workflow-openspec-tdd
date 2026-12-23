@@ -4,7 +4,12 @@
 #
 # init <propose|update|sync|archive|accept> <change>   checks the input, creates or reuses .worktrees/propose-<change>
 #                                                  (archive and accept need an existing change); in run mode, switches
-#                                                  the clone to docs/propose-<change> instead (see below)
+#                                                  the clone to docs/propose-<change> instead (see below);
+#                                                  outside run mode, brings $BASE_BRANCH (main) into the branch when it
+#                                                  is behind (fast-forward or merge), after committing the egm-review.json
+#                                                  and egm-review.md of the change; 2 on other uncommitted files, on a
+#                                                  conflict (merge aborted), or when the change is no longer in the
+#                                                  worktree afterwards (propose excepted); accept takes the branch as it is
 # switch <branch>                                  run mode only: switches the clone to <branch>, local or from origin,
 #                                                  else created from $BASE_BRANCH (main)
 #
@@ -137,6 +142,40 @@ switch() { # switch <branch>: run mode only, the clone moves to <branch> (see sw
   switch_branch "$branch"
 }
 
+update_branch() { # update_branch <tree> <change>: brings the base branch into docs/propose-<change>
+  local tree=$1 change=$2 branch=docs/propose-$2 base=${BASE_BRANCH:-main} current typed conflicts files
+  local json=openspec/changes/$2/egm-review.json md=openspec/changes/$2/egm-review.md
+  current=$(git -C "$tree" branch --show-current)
+  [[ $current == "$branch" ]] ||
+    die 2 "The worktree $tree is on ${current:-a detached HEAD}, not on $branch." "Switch it back: git -C $tree switch $branch, then run again."
+  git rev-parse -q --verify "$base^{commit}" >/dev/null ||
+    die 2 "The base branch $base does not exist." "Create it, or set BASE_BRANCH to the main branch of the repository."
+  git merge-base --is-ancestor "$base" "$branch" && return
+
+  # Checked before the commit of the review, so that a stop here changes nothing.
+  [[ -z $(git -C "$tree" status --porcelain --untracked-files=all -- . ":(exclude)$json" ":(exclude)$md") ]] ||
+    die 2 "The branch $branch is behind $base, and its worktree $tree has uncommitted changes: it is left as it is." \
+      "Commit or remove them (git -C $tree status lists them), then run again."
+  mapfile -t files < <(git -C "$tree" status --porcelain --untracked-files=all -- "$json" "$md" | cut -c4-)
+  if ((${#files[@]} > 0)); then
+    typed=$(bash "$(dirname "$0")/openspec-tasks.sh" branch "$change") || exit 2
+    { git -C "$tree" add -A -- "${files[@]}" &&
+      git -C "$tree" commit -q -m "docs(${typed#*/}): record the EGM review of change $change" -- "${files[@]}"; } >&2 ||
+      die 2 "The commit of the EGM review in $tree failed, so $base is not merged into $branch: see the git message above." \
+        "Commit openspec/changes/$change/egm-review.json and egm-review.md there, then run again."
+  fi
+
+  # --ff: a branch without its own commit moves to the base branch, whatever the merge.ff setting of the user.
+  if ! git -C "$tree" merge -q --ff --no-edit "$base" >&2; then
+    conflicts=$(git -C "$tree" diff --name-only --diff-filter=U)
+    git -C "$tree" merge --abort 2>/dev/null
+    die 2 "The merge of $base into $branch failed and was aborted: the branch is as it was before the merge." \
+      ${conflicts:+"Files in conflict: ${conflicts//$'\n'/ }"} \
+      "Merge by hand: cd $tree && git merge $base, resolve and commit, then run again."
+  fi
+  echo "Branch $branch brought up to date with $base."
+}
+
 init() {
   local command=${1:-} change=${2:-}
   case $command in
@@ -184,6 +223,12 @@ init() {
       die 2 "The worktree $tree cannot be created from ${BASE_BRANCH:-main}." "Check that this branch exists."
     echo "Worktree created: $tree"
   fi
+
+  # The acceptance merges the branch into the base branch itself, at the commit that was reviewed.
+  [[ $command == accept ]] && return
+  update_branch "$tree" "$change"
+  [[ $command == propose || -d $tree/openspec/changes/$change ]] ||
+    die 2 "The change $change is no longer in openspec/changes of $tree: it is archived or removed there, or it is not committed on ${BASE_BRANCH:-main}."
 }
 
 init_agent() {
