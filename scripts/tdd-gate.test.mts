@@ -1057,7 +1057,8 @@ test('timings: under a locale with a decimal comma, the line stays JSON', () => 
 test('timings: the wait for a slot is separate from the run, and the review adds up those of its tools', () => {
   const { lines, env } = timings();
   const rt = runtime();
-  const holder = holdSlot(rt.dir, 1, 1.5);
+  // The slot stays held 3 s: under load, the gate can start well after the holder took the lock, and 1 s of wait must remain.
+  const holder = holdSlot(rt.dir, 1, 3);
   const r = gate('review', 'pwa', { ...env, ...rt.env(), TDD_CHECK_CMD: 'true', TDD_REVIEW_OUTPUT: join(rt.dir, 'review.txt') });
   holder.kill();
 
@@ -1077,7 +1078,7 @@ test('timings: the wait for a slot is separate from the run, and the review adds
 test('timings: the single-command review phase records the wait for its slot', () => {
   const { lines, env } = timings();
   const rt = runtime();
-  const holder = holdSlot(rt.dir, 1, 1.5);
+  const holder = holdSlot(rt.dir, 1, 3);
   const r = gate('review', 'go', { ...env, ...rt.env(), TDD_REVIEW_CMD: 'true' });
   holder.kill();
 
