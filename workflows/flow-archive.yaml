@@ -1,5 +1,5 @@
 name: flow-archive
-version: "1.1.0"
+version: "1.1.1"
 description: >-
   Archives an OpenSpec change without an agent. The workflow runs at the root of the worktree
   .worktrees/propose-<change> (branch docs/propose-<change>). Started anywhere else, it creates the worktree, then
@@ -111,7 +111,7 @@ states:
     type: step
     command: bash {{.awf.scripts_dir}}/flow.sh report archive {{.inputs.change}} input 0 failed
     on_success: failed
-    on_failure: {message: "Invalid input, open boxes, or a worktree to open: see the output of the failed step.", status: 2}
+    on_failure: {message: "Invalid input, open boxes, or a worktree to open: see the output of the failed step.\n{{.states.init.Stderr}}", status: 2}
 
   report_gate:
     type: step

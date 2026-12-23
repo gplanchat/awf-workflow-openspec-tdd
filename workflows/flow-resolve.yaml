@@ -49,7 +49,7 @@ states:
     transitions:
       - when: 'states.init.ExitCode == 20'
         goto: worktree_ready
-    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.", status: 2}
+    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.\n{{.states.init.Stderr}}", status: 2}
 
   # The approved fixes go to flow-update as they are; they never pass through a shell.
   choose:

@@ -181,7 +181,7 @@ states:
     type: step
     command: bash {{.awf.scripts_dir}}/flow.sh report propose {{.inputs.change}} input 0 failed
     on_success: failed
-    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.", status: 2}
+    on_failure: {message: "Invalid input, or a worktree to open: see the output of init.\n{{.states.init.Stderr}}", status: 2}
 
   report_agent:
     type: step

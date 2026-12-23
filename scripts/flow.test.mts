@@ -1519,3 +1519,25 @@ test('run mode: init update takes a proposal branch behind main as it is', () =>
   assert.equal(git(clone, 'branch', '--show-current'), BRANCH);
   assert.equal(tip(clone), before);
 });
+
+// awf shows no step output by default: the final message carries what init wrote on stderr.
+test('flow-propose, flow-update, flow-sync, flow-archive and flow-resolve end their input failure message with the stderr of init', () => {
+  const states = [['propose', 'report_input'], ['update', 'report_input'], ['sync', 'report_input'], ['archive', 'report_input'], ['resolve', 'init']];
+  const missing = states.filter(([name, state]) =>
+    !/^ {4}on_failure: \{message: ".+\\n\{\{\.states\.init\.Stderr\}\}", status: 2\}$/m.test(block(readFileSync(join(WORKFLOWS, `flow-${name}.yaml`), 'utf8'), state)));
+  assert.deepEqual(missing.map(([name, state]) => `flow-${name}: ${state}`), []);
+});
+
+test('flow-update stopped by a conflict with main names the file in conflict, in awf\'s default silent output', { skip: !AWF_AVAILABLE }, () => {
+  const { root } = conflict();
+  for (const dir of ['scripts', 'skills', 'prompts']) cpSync(join(WORKFLOWS, '..', dir), join(root, '.awf', dir), { recursive: true });
+  for (const workflow of ['flow-update', 'flow-gate', 'flow-commit']) cpSync(join(WORKFLOWS, `${workflow}.yaml`), join(root, `.awf/workflows/${workflow}.yaml`));
+  const before = tip(root);
+  const run = spawnSync('awf', ['run', 'flow-update', '--input', 'change=existing'], { cwd: root, encoding: 'utf8', timeout: 180_000, env: ATTENDED });
+  const out = run.stdout + run.stderr;
+
+  assert.notEqual(run.status, 0, out);
+  assert.equal(JSON.parse(readFileSync(join(root, '.awf/status/flow-update.json'), 'utf8')).phase, 'input', out);
+  assert.equal(tip(root), before);
+  assert.ok(out.includes('notes.md'), out);
+});
