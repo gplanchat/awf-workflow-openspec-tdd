@@ -48,6 +48,8 @@
 # report <command> <change> <phase> <attempts> <status> [waived gate]...
 #                                                  writes .awf/status/flow-<command>.json and returns the phase's code
 #                                                  phases: input, agent, gate, merge, commit, done; statuses: success, failed
+# decision                                        3 with the text of .awf/status/missing-decision.md on stderr when the
+#                                                  drafting agent reported a missing decision; 0 without text in it
 # waive <change> <gate> --reason <reason> [--days N]
 #                                                  2 from an agent step; adds a waiver to <git-common-dir>/awf/waivers.yaml and a grant line to
 #                                                  waivers.log; the reason is required, N from 1 to 30 (30 by default)
@@ -358,6 +360,14 @@ report() {
   esac
 }
 
+decision() { # decision: the drafting agent writes the file when it cannot decide alone; the workflow stops on it
+  local file=.awf/status/missing-decision.md content='' next="Answer the question in the request, then run the workflow again in this folder."
+  [[ -f $file ]] && content=$(<"$file")
+  [[ $content == *[![:space:]]* ]] || return 0
+  run_mode && next="Answer the question in the request of a new run: this clone is discarded at the end of the run."
+  die 3 "The drafting stopped, because a decision is missing:" "$content" "$next"
+}
+
 # Acceptance, merge and waivers are your decisions: an agent step does not trigger them. A session started by an agent
 # step (claude -p) gets CLAUDE_CODE_SESSION_ATTENDED=0; AWF_AGENT_STEP, set by hand, plays the same part.
 reject_agent() { # reject_agent <what> <workflow>
@@ -550,6 +560,7 @@ case $sub in
   branch) change_branch "$@" ;;
   commit) commit "$@" ;;
   report) report "$@" ;;
+  decision) decision ;;
   accept) accept "$@" ;;
   merge) merge "$@" ;;
   waive) waive "$@" ;;

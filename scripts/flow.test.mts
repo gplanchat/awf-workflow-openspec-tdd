@@ -1187,3 +1187,100 @@ test('run mode: merge leaves main untouched and says that a person merges the br
   assert.match(run.out, /not merged into main/);
   assert.equal(git(clone, 'rev-parse', 'main'), before);
 });
+
+// ---- Missing decision: the drafting agent writes .awf/status/missing-decision.md, and the workflow stops before the gates.
+
+const DECISION = 'Decision: the export format';
+const QUESTION = 'Question: CSV or JSON?';
+
+function decision(content?: string, env: Record<string, string> = {}) {
+  const root = project();
+  mkdirSync(join(root, '.awf/status'), { recursive: true });
+  if (content !== undefined) writeFileSync(join(root, '.awf/status/missing-decision.md'), content);
+  const run = spawnSync('bash', [FLOW, 'decision'], { cwd: root, encoding: 'utf8', env: { ...ATTENDED, ...env } });
+  return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+test('decision returns 0 and prints nothing without the file, or with a file of white space', () => {
+  for (const content of [undefined, '', ' \n\t\n']) assert.deepEqual(decision(content), { code: 0, stdout: '', stderr: '' }, JSON.stringify(content));
+});
+
+test('decision returns 3 with the text of the file on stderr, then asks to run again in this folder', () => {
+  const run = decision(`${DECISION}\n${QUESTION}\n`);
+  assert.equal(run.code, 3, run.stderr);
+  assert.equal(run.stdout, '');
+  assert.ok(run.stderr.includes(`${DECISION}\n${QUESTION}\n`), run.stderr);
+  assert.match(run.stderr.split(QUESTION)[1], /in this folder/);
+});
+
+test('run mode: decision returns 3 with the text of the file on stderr, then asks for a new run', () => {
+  const run = decision(`${DECISION}\n${QUESTION}\n`, RUN);
+  assert.equal(run.code, 3, run.stderr);
+  assert.ok(run.stderr.includes(`${DECISION}\n${QUESTION}\n`), run.stderr);
+  assert.match(run.stderr.split(QUESTION)[1], /new run/);
+  assert.doesNotMatch(run.stderr, /in this folder/);
+});
+
+// flow-propose with a fake `claude`, in the default output of awf: only the message of the final state is shown.
+// The fake adds a line to `calls`, and one to `stale` when it starts with a decision file already there.
+function draft({ writes = '', leftover = '', env = {} }: { writes?: string; leftover?: string; env?: Record<string, string> }) {
+  const pack = join(dirname(FLOW), '..');
+  const root = project();
+  const file = join(root, '.awf/status/missing-decision.md');
+  const lines = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8').trim().split('\n').length : 0);
+  for (const dir of ['scripts', 'skills', 'prompts']) cpSync(join(pack, dir), join(root, '.awf', dir), { recursive: true });
+  for (const workflow of ['flow-propose', 'flow-gate', 'flow-commit']) cpSync(join(pack, 'workflows', `${workflow}.yaml`), join(root, `.awf/workflows/${workflow}.yaml`));
+  mkdirSync(join(root, '.awf/status'), { recursive: true });
+  if (leftover) writeFileSync(file, leftover);
+  mkdirSync(join(root, 'bin'));
+  const answer = writes ? `cat > '${file}' <<'DECISION_END'\n${writes}\nDECISION_END\n` : '';
+  writeFileSync(join(root, 'bin/claude'), `#!/usr/bin/env bash\necho call >> '${join(root, 'calls')}'\n[ ! -e '${file}' ] || echo stale >> '${join(root, 'stale')}'\n${answer}echo done\n`, { mode: 0o755 });
+  git(root, 'switch', '-q', '-c', 'docs/propose-feat-my-feature');
+  const before = git(root, 'rev-parse', 'HEAD');
+  const run = spawnSync('awf', ['run', 'flow-propose', '--input', 'change=feat-my-feature'], { cwd: root, encoding: 'utf8', timeout: 180_000, env: { ...ATTENDED, ...env, PATH: `${join(root, 'bin')}:${process.env.PATH}` } });
+  return { root, before, status: run.status, out: run.stdout + run.stderr, calls: lines('calls'), stale: lines('stale'), report: report(root, 'propose') };
+}
+
+function stopsOnDecision(run: ReturnType<typeof draft>): void {
+  assert.notEqual(run.status, 0, run.out);
+  assert.equal(run.calls, 1, 'one agent step, no fix agent');
+  assert.equal(run.report.phase, 'agent', JSON.stringify(run.report));
+  assert.equal(run.report.attempts, 0);
+  assert.equal(run.report.status, 'failed');
+  assert.equal(existsSync(join(run.root, '.awf/status/flow-gate.log')), false, 'no gate runs');
+  assert.ok(run.out.includes(DECISION), run.out);
+  assert.ok(run.out.includes(QUESTION), run.out);
+}
+
+test('flow-propose: a drafting agent that reports a missing decision stops the workflow before the gates, with both lines in its message', { skip: !AWF_AVAILABLE }, () => {
+  stopsOnDecision(draft({ writes: `${DECISION}\n${QUESTION}` }));
+});
+
+test('run mode: flow-propose stops on a missing decision with the same report, asks for a new run and commits nothing', { skip: !AWF_AVAILABLE }, () => {
+  const run = draft({ writes: `${DECISION}\n${QUESTION}`, env: RUN });
+  stopsOnDecision(run);
+  assert.match(run.out, /new run/);
+  assert.equal(git(run.root, 'rev-parse', 'HEAD'), run.before);
+});
+
+test('flow-propose removes the missing decision of an earlier run before the agent starts, then runs the gates', { skip: !AWF_AVAILABLE }, () => {
+  const run = draft({ leftover: `${DECISION}\n${QUESTION}\n` });
+  assert.equal(run.stale, 0, 'the agent starts without the file of the earlier run');
+  assert.equal(run.report.phase, 'gate', JSON.stringify(run.report));
+});
+
+// The check of the waiver registry comes first: an agent that also changes the registry ends with the phase gate.
+for (const name of ['propose', 'update']) {
+  test(`flow-${name} checks the waiver registry, then the missing decision, then runs the gates`, () => {
+    const text = readFileSync(join(WORKFLOWS, `flow-${name}.yaml`), 'utf8');
+    assert.match(block(text, 'init').split('git branch --show-current')[0], /^ +rm -f .*\.awf\/status\/missing-decision\.md/m);
+    assert.match(block(text, 'agent_check'), /flow\.sh fingerprint check/);
+    assert.match(block(text, 'agent_check'), /^ {4}on_success: decision$/m);
+    assert.match(block(text, 'agent_check'), /^ {4}on_failure: report_gate$/m);
+    assert.match(block(text, 'decision'), /flow\.sh decision$/m);
+    assert.match(block(text, 'decision'), /^ {4}on_success: gate_loop$/m);
+    assert.match(block(text, 'decision'), /^ {4}on_failure: report_decision$/m);
+    assert.match(block(text, 'report_decision'), new RegExp(`flow\\.sh report ${name} \\{\\{\\.inputs\\.change\\}\\} agent 0 failed$`, 'm'));
+    assert.match(block(text, 'report_decision'), /\{\{\.states\.decision\.Stderr\}\}/);
+  });
+}

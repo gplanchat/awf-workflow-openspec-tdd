@@ -107,3 +107,18 @@ test('flow-resolve fails without a review, on an invalid findings value, and whe
   assert.equal(failed.status, 3);
   assert.match(failed.output, /flow-update failed: see \.awf\/status\/flow-update\.json/);
 });
+
+// In the default output of awf, only the message of the final state is shown.
+test('flow-resolve: when flow-update stops on a missing decision, the message holds the decision and the question', { skip: !available }, () => {
+  const root = project();
+  writeFileSync(join(root, 'fail'), '');
+  mkdirSync(join(root, '.awf/status'), { recursive: true });
+  writeFileSync(join(root, '.awf/status/missing-decision.md'), 'Decision: the export format\nQuestion: CSV or JSON?\n');
+  const run = spawnSync('awf', ['run', 'flow-resolve', '--input', 'change=demo'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT } });
+  const output = run.stdout + run.stderr;
+
+  assert.equal(run.status, 3, output);
+  assert.ok(output.includes('flow-update failed: see .awf/status/flow-update.json'), output);
+  assert.ok(output.includes('Decision: the export format'), output);
+  assert.ok(output.includes('Question: CSV or JSON?'), output);
+});
